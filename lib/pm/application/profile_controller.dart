@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:mdeps_flutter/core/application/derived_controller.dart';
 import 'package:mdeps_flutter/gro/application/gro_controllers.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
-import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
 import 'package:mdeps_flutter/pm/domain/profile_models.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
@@ -53,10 +52,17 @@ class ProfileController extends DerivedController<ProfileState> {
     required this.riskRepository,
     required this.milestoneRepository,
     required this.governancePreferences,
-  })  : _operational = profileRepository.operationalPrefs,
-        super([authRepository, profileRepository, projectRepository, riskRepository, milestoneRepository, governancePreferences]);
+  }) : _operational = profileRepository.operationalPrefs,
+       super([
+         authRepository,
+         profileRepository,
+         projectRepository,
+         riskRepository,
+         milestoneRepository,
+         governancePreferences,
+       ]);
 
-  final InMemoryAuthRepository authRepository;
+  final AuthRepository authRepository;
   final ProfileRepository profileRepository;
   final ProjectRepository projectRepository;
   final RiskRepository riskRepository;
@@ -70,7 +76,9 @@ class ProfileController extends DerivedController<ProfileState> {
 
   ProfileOperationalPrefs get operational => _operational;
 
-  String get draftEmail => _draftEmail.trim().isEmpty ? (authRepository.currentUser?.email ?? '') : _draftEmail;
+  String get draftEmail => _draftEmail.trim().isEmpty
+      ? (authRepository.currentUser?.email ?? '')
+      : _draftEmail;
 
   @override
   ProfileState build() {
@@ -78,11 +86,20 @@ class ProfileController extends DerivedController<ProfileState> {
     final tasks = projectRepository.tasks;
     final risks = riskRepository.risks;
     final milestones = milestoneRepository.milestones;
-    final days = DateTime.now().difference(profileRepository.operationalPrefs.passwordLastUpdatedAt).inDays;
+    final days = DateTime.now()
+        .difference(profileRepository.operationalPrefs.passwordLastUpdatedAt)
+        .inDays;
     return ProfileState(
       user: authRepository.currentUser,
-      metrics: _metrics(projects, tasks, risks, milestones, governancePreferences.policies),
-      auditRecordCount: projects.length + tasks.length + risks.length + milestones.length,
+      metrics: _metrics(
+        projects,
+        tasks,
+        risks,
+        milestones,
+        governancePreferences.policies,
+      ),
+      auditRecordCount:
+          projects.length + tasks.length + risks.length + milestones.length,
       passwordDaysAgo: days < 0 ? 0 : days,
       sessionActive: authRepository.token != null,
     );
@@ -95,16 +112,32 @@ class ProfileController extends DerivedController<ProfileState> {
     List<Milestone> milestones,
     GovernancePolicies policies,
   ) {
-    final highRiskIds = risks.where((r) => r.isActive && r.isHighOrCritical).map((r) => r.projectId).toSet();
-    final onTrack = projects.where((p) => p.status == ProjectStatus.inProgress && !highRiskIds.contains(p.id)).length;
-    final atRisk = projects.where((p) => p.status == ProjectStatus.atRisk).length;
+    final highRiskIds = risks
+        .where((r) => r.isActive && r.isHighOrCritical)
+        .map((r) => r.projectId)
+        .toSet();
+    final onTrack = projects
+        .where(
+          (p) =>
+              p.status == ProjectStatus.inProgress &&
+              !highRiskIds.contains(p.id),
+        )
+        .length;
+    final atRisk = projects
+        .where((p) => p.status == ProjectStatus.atRisk)
+        .length;
     final items = mapPortfolio(projects, tasks);
-    final globalProgress =
-        items.isEmpty ? 0.0 : items.map((i) => i.progress).reduce((a, b) => a + b) / items.length;
+    final globalProgress = items.isEmpty
+        ? 0.0
+        : items.map((i) => i.progress).reduce((a, b) => a + b) / items.length;
     final now = DateTime.now();
-    final criticalRisks = risks.where((r) => r.isActive && r.isHighOrCritical).length;
+    final criticalRisks = risks
+        .where((r) => r.isActive && r.isHighOrCritical)
+        .length;
     final overdueGates = policies.gateReviewsEnabled
-        ? milestones.where((m) => !m.isReached && m.targetDate.isBefore(now)).length
+        ? milestones
+              .where((m) => !m.isReached && m.targetDate.isBefore(now))
+              .length
         : 0;
     var compliance = 72 + globalProgress * 28;
     compliance -= criticalRisks * 2.2;
@@ -117,11 +150,12 @@ class ProfileController extends DerivedController<ProfileState> {
     final clamped = compliance.clamp(88.0, 100.0);
     final sla = (clamped + globalProgress * 0.15).clamp(90.0, 99.9);
     int count(ProjectStatus s) => projects.where((p) => p.status == s).length;
-    final team = (count(ProjectStatus.inProgress) * 8 +
-            count(ProjectStatus.planning) * 6 +
-            atRisk * 4 +
-            count(ProjectStatus.completed) * 2)
-        .clamp(4, 128);
+    final team =
+        (count(ProjectStatus.inProgress) * 8 +
+                count(ProjectStatus.planning) * 6 +
+                atRisk * 4 +
+                count(ProjectStatus.completed) * 2)
+            .clamp(4, 128);
     return ProfilePortfolioMetrics(
       projectCount: projects.length,
       projectsOnTrack: onTrack,
@@ -132,11 +166,14 @@ class ProfileController extends DerivedController<ProfileState> {
     );
   }
 
-  void setTimezone(String key) => _edit(_operational.copyWith(timezoneKey: key));
+  void setTimezone(String key) =>
+      _edit(_operational.copyWith(timezoneKey: key));
 
-  void setMethodology(ProfileMethodology m) => _edit(_operational.copyWith(methodology: m));
+  void setMethodology(ProfileMethodology m) =>
+      _edit(_operational.copyWith(methodology: m));
 
-  void setDigest(ProfileDigestFrequency d) => _edit(_operational.copyWith(digest: d));
+  void setDigest(ProfileDigestFrequency d) =>
+      _edit(_operational.copyWith(digest: d));
 
   /// The theme applies (and persists) immediately, like in the Compose app.
   Future<void> setDarkStudio(bool enabled) async {
@@ -162,11 +199,17 @@ class ProfileController extends DerivedController<ProfileState> {
     notifyListeners();
   }
 
-  Future<void> saveAvatar(String reference) => authRepository.saveProfileAvatar(reference);
+  Future<void> saveAvatar(String reference) =>
+      authRepository.saveProfileAvatar(reference);
 
   String vantageTenantId() {
-    final digits = (authRepository.currentUser?.id ?? '').replaceAll(RegExp(r'\D'), '');
-    final tail = digits.length > 4 ? digits.substring(digits.length - 4) : digits;
+    final digits = (authRepository.currentUser?.id ?? '').replaceAll(
+      RegExp(r'\D'),
+      '',
+    );
+    final tail = digits.length > 4
+        ? digits.substring(digits.length - 4)
+        : digits;
     return '#VNT-${tail.isEmpty ? '9482' : tail}';
   }
 

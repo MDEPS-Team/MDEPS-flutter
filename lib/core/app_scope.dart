@@ -13,11 +13,12 @@ import 'package:mdeps_flutter/pto/data/in_memory_project_repository.dart';
 /// Composition root: owns repositories and long-lived controllers of every
 /// bounded context and exposes them to the widget tree.
 class AppServices {
-  AppServices({bool seedDemoData = true})
-      : projectRepository = InMemoryProjectRepository(seed: seedDemoData),
-        riskRepository = InMemoryRiskRepository(seed: seedDemoData),
-        milestoneRepository = InMemoryMilestoneRepository(seed: seedDemoData) {
-    iam = IamController(authRepository);
+  AppServices({bool seedDemoData = true, RemoteAuthRepository? authRepository})
+    : authRepository = authRepository ?? RemoteAuthRepository(),
+      projectRepository = InMemoryProjectRepository(seed: seedDemoData),
+      riskRepository = InMemoryRiskRepository(seed: seedDemoData),
+      milestoneRepository = InMemoryMilestoneRepository(seed: seedDemoData) {
+    iam = IamController(this.authRepository);
     pto = PtoController(
       projectRepository: projectRepository,
       riskRepository: riskRepository,
@@ -41,7 +42,7 @@ class AppServices {
       milestoneRepository: milestoneRepository,
     );
     profile = ProfileController(
-      authRepository: authRepository,
+      authRepository: this.authRepository,
       profileRepository: profileRepository,
       projectRepository: projectRepository,
       riskRepository: riskRepository,
@@ -52,12 +53,14 @@ class AppServices {
     profileRepository.addListener(_syncTheme);
   }
 
-  void _syncTheme() => settings.setDarkStudio(profileRepository.operationalPrefs.darkStudioTheme);
+  void _syncTheme() => settings.setDarkStudio(
+    profileRepository.operationalPrefs.darkStudioTheme,
+  );
 
   final settings = AppSettings();
 
   // IAM
-  final authRepository = InMemoryAuthRepository();
+  final RemoteAuthRepository authRepository;
   late final IamController iam;
 
   // PTO
