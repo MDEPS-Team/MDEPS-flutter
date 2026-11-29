@@ -5,6 +5,8 @@ import 'package:mdeps_flutter/core/theme/vx_colors.dart';
 import 'package:mdeps_flutter/core/ui/shell_navigator.dart';
 import 'package:mdeps_flutter/core/ui/widgets/ui_message_listener.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
+import 'package:mdeps_flutter/gro/presentation/widgets/public_holiday_indicator.dart';
 import 'package:mdeps_flutter/gro/ui/gro_ui_extensions.dart';
 import 'package:mdeps_flutter/gro/ui/widgets/gro_dialogs.dart';
 
@@ -18,7 +20,8 @@ class MilestoneTimelineScreen extends StatefulWidget {
   final int projectId;
 
   @override
-  State<MilestoneTimelineScreen> createState() => _MilestoneTimelineScreenState();
+  State<MilestoneTimelineScreen> createState() =>
+      _MilestoneTimelineScreenState();
 }
 
 class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
@@ -34,9 +37,16 @@ class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
 
   Future<void> _addMilestone() async {
     final gro = AppScope.of(context).gro;
-    final title = await showDialog<String>(context: context, builder: (_) => const AddMilestoneDialog());
+    final title = await showDialog<String>(
+      context: context,
+      builder: (_) => const AddMilestoneDialog(),
+    );
     if (title != null) {
-      await gro.addCustomMilestone(widget.projectId, title, DateTime.now().add(const Duration(days: 7)));
+      await gro.addCustomMilestone(
+        widget.projectId,
+        title,
+        DateTime.now().add(const Duration(days: 7)),
+      );
     }
   }
 
@@ -56,7 +66,10 @@ class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
             onPressed: nav.pop,
             icon: const Icon(Icons.arrow_back),
           ),
-          title: Text(context.tr('gro_milestones_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
+          title: Text(
+            context.tr('gro_milestones_title'),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
         floatingActionButton: FloatingActionButton(
           tooltip: context.tr('gro_a11y_add_milestone'),
@@ -72,7 +85,10 @@ class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
             if (milestones.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(context.tr('gro_empty_milestones'), style: TextStyle(fontSize: 16, color: p.muted)),
+                child: Text(
+                  context.tr('gro_empty_milestones'),
+                  style: TextStyle(fontSize: 16, color: p.muted),
+                ),
               );
             }
             return ListView.builder(
@@ -81,6 +97,7 @@ class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
               itemBuilder: (context, i) => _TimelineItem(
                 key: ValueKey(milestones[i].id),
                 milestone: milestones[i],
+                holiday: gro.holidayFor(milestones[i]),
                 isLast: i == milestones.length - 1,
                 onToggle: () => gro.toggleMilestone(milestones[i]),
               ),
@@ -93,9 +110,16 @@ class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
 }
 
 class _TimelineItem extends StatelessWidget {
-  const _TimelineItem({super.key, required this.milestone, required this.isLast, required this.onToggle});
+  const _TimelineItem({
+    super.key,
+    required this.milestone,
+    required this.holiday,
+    required this.isLast,
+    required this.onToggle,
+  });
 
   final Milestone milestone;
+  final PublicHoliday? holiday;
   final bool isLast;
   final VoidCallback onToggle;
 
@@ -105,12 +129,16 @@ class _TimelineItem extends StatelessWidget {
     final date = formatGroTargetDate(context, milestone.targetDate);
     final title = milestone.displayTitle(context);
     final rowLabel = context.tr(
-      milestone.isReached ? 'gro_a11y_milestone_reached' : 'gro_a11y_milestone_pending',
+      milestone.isReached
+          ? 'gro_a11y_milestone_reached'
+          : 'gro_a11y_milestone_pending',
       [title, date],
     );
     return Semantics(
       button: true,
-      label: '$rowLabel. ${context.tr('gro_a11y_toggle_milestone')}',
+      label:
+          '$rowLabel${holiday == null ? '' : '. ${holiday!.localName}'}. '
+          '${context.tr('gro_a11y_toggle_milestone')}',
       excludeSemantics: true,
       child: InkWell(
         onTap: onToggle,
@@ -127,8 +155,15 @@ class _TimelineItem extends StatelessWidget {
                       Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(color: _reachedGreen, shape: BoxShape.circle),
-                        child: const Icon(Icons.check, size: 18, color: Colors.white),
+                        decoration: const BoxDecoration(
+                          color: _reachedGreen,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.check,
+                          size: 18,
+                          color: Colors.white,
+                        ),
                       )
                     else
                       Container(
@@ -142,7 +177,7 @@ class _TimelineItem extends StatelessWidget {
                     if (!isLast)
                       Container(
                         width: 2,
-                        height: 56,
+                        height: holiday == null ? 56 : 76,
                         margin: const EdgeInsets.only(top: 4),
                         color: p.line,
                       ),
@@ -155,11 +190,25 @@ class _TimelineItem extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink)),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(date, style: TextStyle(fontSize: 14, color: p.muted)),
+                        child: Text(
+                          date,
+                          style: TextStyle(fontSize: 14, color: p.muted),
+                        ),
                       ),
+                      if (holiday != null) ...[
+                        const SizedBox(height: 6),
+                        PublicHolidayIndicator(holiday: holiday!),
+                      ],
                     ],
                   ),
                 ),

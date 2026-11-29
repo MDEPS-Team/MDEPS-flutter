@@ -5,6 +5,8 @@ import 'package:mdeps_flutter/ass/application/analytics_controller.dart';
 import 'package:mdeps_flutter/core/app_settings.dart';
 import 'package:mdeps_flutter/gro/application/gro_controllers.dart';
 import 'package:mdeps_flutter/gro/data/in_memory_gro_repositories.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
+import 'package:mdeps_flutter/gro/infrastructure/public_holiday_external_service.dart';
 import 'package:mdeps_flutter/iam/application/iam_controllers.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
 import 'package:mdeps_flutter/iam/data/local_auth_biometric_authenticator.dart';
@@ -20,7 +22,10 @@ class AppServices {
     bool seedDemoData = true,
     bool localDatabaseInMemory = false,
     RemoteAuthRepository? authRepository,
-  }) : authRepository = authRepository ?? RemoteAuthRepository() {
+    PublicHolidayCatalog? publicHolidayCatalog,
+  }) : authRepository = authRepository ?? RemoteAuthRepository(),
+       publicHolidayCatalog =
+           publicHolidayCatalog ?? PublicHolidayExternalService() {
     ptoDatabase = PtoDatabase(inMemory: localDatabaseInMemory);
     groDatabase = GroDatabase(inMemory: localDatabaseInMemory);
     projectRepository = SqliteProjectRepository(
@@ -43,6 +48,7 @@ class AppServices {
       riskRepository: riskRepository,
       milestoneRepository: milestoneRepository,
       projectRepository: projectRepository,
+      publicHolidayCatalog: this.publicHolidayCatalog,
     );
     governanceHub = GovernanceHubController(
       preferences: governancePreferences,
@@ -85,6 +91,7 @@ class AppServices {
 
   // GRO
   late final GroDatabase groDatabase;
+  final PublicHolidayCatalog publicHolidayCatalog;
   late final SqliteRiskRepository riskRepository;
   late final SqliteMilestoneRepository milestoneRepository;
   final governancePreferences = GovernancePreferencesStore();
@@ -133,6 +140,9 @@ class AppServices {
     projectRepository.dispose();
     unawaited(ptoDatabase.close());
     unawaited(groDatabase.close());
+    if (publicHolidayCatalog is PublicHolidayExternalService) {
+      (publicHolidayCatalog as PublicHolidayExternalService).dispose();
+    }
     authRepository.dispose();
     settings.dispose();
   }

@@ -7,6 +7,7 @@ import 'package:mdeps_flutter/core/app_scope.dart';
 import 'package:mdeps_flutter/core/l10n/l10n.dart';
 import 'package:mdeps_flutter/core/ui/shell_navigator.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -40,8 +41,19 @@ VantagePmoApp _testApp() {
     services: AppServices(
       authRepository: RemoteAuthRepository(client: client),
       localDatabaseInMemory: true,
+      publicHolidayCatalog: const _EmptyHolidayCatalog(),
     ),
   );
+}
+
+class _EmptyHolidayCatalog implements PublicHolidayCatalog {
+  const _EmptyHolidayCatalog();
+
+  @override
+  Future<List<PublicHoliday>> getPublicHolidays({
+    int year = 2026,
+    String countryCode = 'PE',
+  }) async => const [];
 }
 
 /// Advances time in steps (the shell has an infinite "pulsing dot", so
