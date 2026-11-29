@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:mdeps_flutter/ass/application/analytics_controller.dart';
 import 'package:mdeps_flutter/core/app_settings.dart';
@@ -5,6 +7,7 @@ import 'package:mdeps_flutter/gro/application/gro_controllers.dart';
 import 'package:mdeps_flutter/gro/data/in_memory_gro_repositories.dart';
 import 'package:mdeps_flutter/iam/application/iam_controllers.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
+import 'package:mdeps_flutter/iam/data/local_auth_biometric_authenticator.dart';
 import 'package:mdeps_flutter/pm/application/profile_controller.dart';
 import 'package:mdeps_flutter/pm/data/in_memory_profile_repository.dart';
 import 'package:mdeps_flutter/pto/application/pto_controllers.dart';
@@ -13,12 +16,23 @@ import 'package:mdeps_flutter/pto/data/in_memory_project_repository.dart';
 /// Composition root: owns repositories and long-lived controllers of every
 /// bounded context and exposes them to the widget tree.
 class AppServices {
-  AppServices({bool seedDemoData = true, RemoteAuthRepository? authRepository})
-    : authRepository = authRepository ?? RemoteAuthRepository(),
-      projectRepository = InMemoryProjectRepository(seed: seedDemoData),
-      riskRepository = InMemoryRiskRepository(seed: seedDemoData),
-      milestoneRepository = InMemoryMilestoneRepository(seed: seedDemoData) {
-    iam = IamController(this.authRepository);
+  AppServices({
+    bool seedDemoData = true,
+    bool localDatabaseInMemory = false,
+    RemoteAuthRepository? authRepository,
+  }) : authRepository = authRepository ?? RemoteAuthRepository() {
+    ptoDatabase = PtoDatabase(inMemory: localDatabaseInMemory);
+    groDatabase = GroDatabase(inMemory: localDatabaseInMemory);
+    projectRepository = SqliteProjectRepository(
+      ptoDatabase,
+      seed: seedDemoData,
+    );
+    riskRepository = SqliteRiskRepository(groDatabase, seed: seedDemoData);
+    milestoneRepository = SqliteMilestoneRepository(
+      groDatabase,
+      seed: seedDemoData,
+    );
+    iam = IamController(this.authRepository, LocalAuthBiometricAuthenticator());
     pto = PtoController(
       projectRepository: projectRepository,
       riskRepository: riskRepository,
@@ -64,13 +78,15 @@ class AppServices {
   late final IamController iam;
 
   // PTO
-  final InMemoryProjectRepository projectRepository;
+  late final PtoDatabase ptoDatabase;
+  late final SqliteProjectRepository projectRepository;
   late final PtoController pto;
   late final KanbanController kanban;
 
   // GRO
-  final InMemoryRiskRepository riskRepository;
-  final InMemoryMilestoneRepository milestoneRepository;
+  late final GroDatabase groDatabase;
+  late final SqliteRiskRepository riskRepository;
+  late final SqliteMilestoneRepository milestoneRepository;
   final governancePreferences = GovernancePreferencesStore();
   late final GroController gro;
   late final GovernanceHubController governanceHub;
@@ -81,6 +97,25 @@ class AppServices {
   // PM
   final profileRepository = InMemoryProfileRepository();
   late final ProfileController profile;
+  String? _activeLocalUserId;
+  Future<void>? _localDataActivation;
+
+  Future<void> activateLocalDataForCurrentUser() async {
+    final user = authRepository.currentUser;
+    if (user == null) return;
+    if (_activeLocalUserId == user.id && _localDataActivation != null) {
+      return _localDataActivation;
+    }
+    _activeLocalUserId = user.id;
+    _localDataActivation = _activateLocalData(user.id, user.name);
+    return _localDataActivation;
+  }
+
+  Future<void> _activateLocalData(String userId, String userName) async {
+    await projectRepository.initializeForUser(userId, userName);
+    await riskRepository.initializeForUser(userId);
+    await milestoneRepository.initializeForUser(userId);
+  }
 
   void dispose() {
     profileRepository.removeListener(_syncTheme);
@@ -96,6 +131,8 @@ class AppServices {
     milestoneRepository.dispose();
     riskRepository.dispose();
     projectRepository.dispose();
+    unawaited(ptoDatabase.close());
+    unawaited(groDatabase.close());
     authRepository.dispose();
     settings.dispose();
   }

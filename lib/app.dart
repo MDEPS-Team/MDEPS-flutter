@@ -14,10 +14,15 @@ import 'package:mdeps_flutter/iam/ui/screens/splash_screen.dart';
 const appVersion = '1.0.0';
 
 class VantagePmoApp extends StatefulWidget {
-  const VantagePmoApp({super.key, this.services});
+  const VantagePmoApp({
+    super.key,
+    this.services,
+    this.autoActivateLocalData = true,
+  });
 
   /// Optional composition root used by tests and host applications.
   final AppServices? services;
+  final bool autoActivateLocalData;
 
   @override
   State<VantagePmoApp> createState() => _VantagePmoAppState();
@@ -55,7 +60,7 @@ class _VantagePmoAppState extends State<VantagePmoApp> {
           locale: _services.settings.locale,
           supportedLocales: AppStrings.supportedLocales,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: const _AuthGate(),
+          home: _AuthGate(autoActivateLocalData: widget.autoActivateLocalData),
         ),
       ),
     );
@@ -67,7 +72,9 @@ enum _AuthRoute { splash, login, register, recovery }
 /// Session gate: splash → sign in / register / recover → main shell.
 /// A cold start restores the locally persisted session when both tokens exist.
 class _AuthGate extends StatefulWidget {
-  const _AuthGate();
+  const _AuthGate({required this.autoActivateLocalData});
+
+  final bool autoActivateLocalData;
 
   @override
   State<_AuthGate> createState() => _AuthGateState();
@@ -111,6 +118,10 @@ class _AuthGateState extends State<_AuthGate> {
     _restoringSession = true;
     final restored = await AppScope.of(context).iam.restoreSession();
     if (!mounted) return;
+    if (restored) {
+      await AppScope.of(context).activateLocalDataForCurrentUser();
+      if (!mounted) return;
+    }
     setState(() {
       _unlocked = restored;
       _route = _AuthRoute.login;
@@ -119,7 +130,16 @@ class _AuthGateState extends State<_AuthGate> {
 
   Future<void> _finishRegistration() async {
     await AppScope.of(context).iam.restoreSession();
-    if (mounted) setState(() => _unlocked = true);
+    if (!mounted) return;
+    await _unlockAfterAuthentication();
+  }
+
+  Future<void> _unlockAfterAuthentication() async {
+    if (!mounted) return;
+    setState(() => _unlocked = true);
+    if (widget.autoActivateLocalData) {
+      await AppScope.of(context).activateLocalDataForCurrentUser();
+    }
   }
 
   @override
@@ -146,7 +166,7 @@ class _AuthGateState extends State<_AuthGate> {
       ),
       _AuthRoute.login => LoginScreen(
         controller: iam,
-        onLoginSuccess: () => setState(() => _unlocked = true),
+        onLoginSuccess: _unlockAfterAuthentication,
         onCreateAccount: () => _go(_AuthRoute.register),
         onForgotPassword: () => _go(_AuthRoute.recovery),
       ),
@@ -164,7 +184,7 @@ class _AuthGateState extends State<_AuthGate> {
           onEnterApp: (email, password) async {
             await iam.signIn(email, password);
             if (mounted && iam.isAuthenticated) {
-              setState(() => _unlocked = true);
+              await _unlockAfterAuthentication();
             }
           },
         ),

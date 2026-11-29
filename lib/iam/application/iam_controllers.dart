@@ -2,15 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
+import 'package:mdeps_flutter/iam/domain/biometric_authenticator.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
 
 /// Session state for the sign-in screen and the authenticated shell.
 class IamController extends ChangeNotifier {
-  IamController(this._repository) {
+  IamController(this._repository, [this._biometricAuthenticator]) {
     _repository.addListener(_onRepositoryChanged);
   }
 
   final AuthRepository _repository;
+  final BiometricAuthenticator? _biometricAuthenticator;
 
   bool isLoading = false;
   bool isAuthenticated = false;
@@ -54,7 +56,30 @@ class IamController extends ChangeNotifier {
   }
 
   Future<void> signInWithBiometrics() async {
-    await signIn('biometric@vantage.internal', 'biometric-gate');
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await _repository.restoreSession();
+      if (_repository.currentUser == null || _biometricAuthenticator == null) {
+        throw const AuthException(
+          'No saved profile is available for biometric sign in.',
+        );
+      }
+      isAuthenticated = await _biometricAuthenticator.authenticate();
+      if (!isAuthenticated) {
+        throw const AuthException(
+          'Biometric authentication was not completed.',
+        );
+      }
+    } on Object catch (error) {
+      isAuthenticated = false;
+      errorMessage = error is AuthException
+          ? error.message
+          : 'Biometric sign in failed.';
+    }
+    isLoading = false;
+    notifyListeners();
   }
 
   void clearError() {

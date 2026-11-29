@@ -1,19 +1,308 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
 
-/// In-memory replacement of the Room `PtoDatabase`, seeded with a demo
-/// portfolio so every screen has content on first launch.
-class InMemoryProjectRepository extends ChangeNotifier implements ProjectRepository {
-  InMemoryProjectRepository({bool seed = true}) {
-    if (seed) {
-      _seed();
+/// User-scoped SQLite database equivalent to Android's `pto_database` v2.
+class PtoDatabase {
+  PtoDatabase({DatabaseFactory? factory, this.inMemory = false})
+    : _factory = factory ?? databaseFactory;
+
+  final DatabaseFactory _factory;
+  final bool inMemory;
+  Database? _database;
+  String? _activeUserId;
+
+  Future<Database> openForUser(
+    String userId,
+    String displayName, {
+    bool seed = true,
+  }) async {
+    if (_database != null && _activeUserId == userId) return _database!;
+    await close();
+    _activeUserId = userId;
+    final path = inMemory
+        ? inMemoryDatabasePath
+        : await _userDatabasePath(userId, 'pto_database.db');
+    _database = await _factory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 2,
+        singleInstance: !inMemory,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE projects (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL,
+              status TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE tasks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              project_id INTEGER NOT NULL,
+              title TEXT NOT NULL,
+              is_completed INTEGER NOT NULL,
+              evidence_photo_uri TEXT,
+              status TEXT NOT NULL DEFAULT 'TODO',
+              priority TEXT NOT NULL DEFAULT 'P2',
+              due_date INTEGER,
+              assignee TEXT,
+              story_points INTEGER NOT NULL DEFAULT 3,
+              description TEXT,
+              FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+            )
+          ''');
+        },
+      ),
+    );
+    if (seed &&
+        Sqflite.firstIntValue(
+              await _database!.rawQuery('SELECT COUNT(*) FROM projects'),
+            ) ==
+            0) {
+      await _seed(_database!, displayName);
     }
+    return _database!;
   }
 
-  final List<Project> _projects = [];
-  final List<Task> _tasks = [];
-  int _nextProjectId = 1;
-  int _nextTaskId = 1;
+  Future<String> _userDatabasePath(String userId, String fileName) async {
+    final root = await getDatabasesPath();
+    final safeUser = userId.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final directory = Directory(p.join(root, 'mdeps', safeUser));
+    await directory.create(recursive: true);
+    return p.join(directory.path, fileName);
+  }
+
+  Future<void> _seed(Database db, String ownerName) async {
+    final now = DateTime.now();
+    DateTime inDays(int days) =>
+        DateTime(now.year, now.month, now.day).add(Duration(days: days));
+    final projects = <Map<String, Object>>[
+      {
+        'name': 'ERP Core Implementation',
+        'description': 'Unified finance, procurement and HR modules on a single ERP core with real-time ledger reconciliation.\n[risk=moderate;soc2=on;domains=backend,api]',
+        'status': ProjectStatus.inProgress.name,
+      },
+      {
+        'name': 'Zero Trust Infrastructure',
+        'description': 'Network segmentation, continuous identity verification and policy-as-code for every corporate workload.\n[risk=high;soc2=on;domains=api,backend,mobile]',
+        'status': ProjectStatus.atRisk.name,
+      },
+      {
+        'name': 'Cloud Migration Wave 2',
+        'description': 'Lift-and-optimize of 42 legacy services to the multi-region landing zone with FinOps guardrails.\n[risk=low;soc2=on;domains=data]',
+        'status': ProjectStatus.inProgress.name,
+      },
+      {
+        'name': 'Zero Trust Data Lake & Audit Vault',
+        'description': 'Unified distributed audit deployment with homomorphic encryption for banking transaction telemetry and GDPR / DORA data sovereignty.\n[risk=moderate;soc2=on;domains=backend,api]',
+        'status': ProjectStatus.planning.name,
+      },
+      {
+        'name': 'Customer Portal Revamp',
+        'description': 'Self-service portal with SSO, accessibility AA and a redesigned billing journey.',
+        'status': ProjectStatus.completed.name,
+      },
+    ];
+    final ids = <int>[];
+    for (final project in projects) {
+      ids.add(await db.insert('projects', project));
+    }
+
+    Future<void> task(
+      int project,
+      String title, {
+      TaskStatus status = TaskStatus.todo,
+      TaskPriority priority = TaskPriority.p2,
+      int? due,
+      String? assignee,
+      int points = 3,
+    }) => db.insert('tasks', {
+      'project_id': ids[project],
+      'title': title,
+      'is_completed': status == TaskStatus.done ? 1 : 0,
+      'status': _taskStatusToDb(status),
+      'priority': priority.name.toUpperCase(),
+      'due_date': due == null ? null : inDays(due).millisecondsSinceEpoch,
+      'assignee': assignee,
+      'story_points': points,
+    });
+
+    await task(
+      0,
+      'provision:kickoff',
+      status: TaskStatus.done,
+      priority: TaskPriority.p1,
+      due: -20,
+      assignee: ownerName,
+      points: 2,
+    );
+    await task(
+      0,
+      'provision:raci',
+      status: TaskStatus.done,
+      due: -14,
+      assignee: 'M. Ramos',
+      points: 2,
+    );
+    await task(
+      0,
+      'General ledger data migration',
+      status: TaskStatus.inProgress,
+      priority: TaskPriority.p0,
+      due: 3,
+      assignee: 'K. Leung',
+      points: 8,
+    );
+    await task(
+      0,
+      'Procurement approval workflows',
+      status: TaskStatus.review,
+      priority: TaskPriority.p1,
+      due: 6,
+      assignee: 'T. Alvarez',
+      points: 5,
+    );
+    await task(
+      0,
+      'Payroll integration test plan',
+      due: 12,
+      assignee: 'L. Pérez',
+    );
+    await task(
+      0,
+      'Finance UAT sign-off',
+      priority: TaskPriority.p1,
+      due: 21,
+      assignee: ownerName,
+    );
+    await task(
+      1,
+      'provision:kickoff',
+      status: TaskStatus.done,
+      due: -30,
+      assignee: 'K. Leung',
+      points: 2,
+    );
+    await task(
+      1,
+      'Micro-segmentation of core VLANs',
+      status: TaskStatus.inProgress,
+      priority: TaskPriority.p0,
+      due: -2,
+      assignee: 'D. Novak',
+      points: 8,
+    );
+    await task(
+      1,
+      'Network validation bottleneck review',
+      priority: TaskPriority.p0,
+      due: 2,
+      assignee: 'T. Alvarez',
+      points: 5,
+    );
+    await task(
+      1,
+      'Device posture policy rollout',
+      status: TaskStatus.review,
+      priority: TaskPriority.p1,
+      due: 5,
+      assignee: 'S. Kim',
+      points: 5,
+    );
+    await task(
+      2,
+      'provision:kickoff',
+      status: TaskStatus.done,
+      due: -40,
+      assignee: 'D. Novak',
+      points: 2,
+    );
+    await task(
+      2,
+      'Landing zone hardening',
+      status: TaskStatus.done,
+      priority: TaskPriority.p1,
+      due: -18,
+      assignee: 'D. Novak',
+      points: 5,
+    );
+    await task(
+      2,
+      'Migrate billing services',
+      status: TaskStatus.done,
+      priority: TaskPriority.p1,
+      due: -7,
+      assignee: 'K. Leung',
+      points: 8,
+    );
+    await task(
+      2,
+      'Migrate reporting services',
+      status: TaskStatus.inProgress,
+      due: 4,
+      assignee: 'S. Kim',
+      points: 5,
+    );
+    await task(
+      3,
+      'provision:kickoff',
+      priority: TaskPriority.p1,
+      due: 5,
+      assignee: ownerName,
+      points: 2,
+    );
+    await task(3, 'provision:raci', due: 9, assignee: 'M. Ramos', points: 2);
+    await task(
+      4,
+      'SSO & accessibility audit',
+      status: TaskStatus.done,
+      due: -60,
+      assignee: 'L. Pérez',
+    );
+    await task(
+      4,
+      'Billing journey redesign',
+      status: TaskStatus.done,
+      due: -45,
+      assignee: 'T. Alvarez',
+      points: 5,
+    );
+    await task(
+      4,
+      'Go-live hypercare',
+      status: TaskStatus.done,
+      due: -30,
+      assignee: ownerName,
+    );
+  }
+
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
+    _activeUserId = null;
+  }
+}
+
+class SqliteProjectRepository extends ChangeNotifier
+    implements ProjectRepository {
+  SqliteProjectRepository(this._database, {this.seed = true});
+
+  final PtoDatabase _database;
+  final bool seed;
+  Database? _db;
+  List<Project> _projects = const [];
+  List<Task> _tasks = const [];
+
+  Future<void> initializeForUser(String userId, String displayName) async {
+    _db = await _database.openForUser(userId, displayName, seed: seed);
+    await _reload();
+  }
 
   @override
   List<Project> get projects => List.unmodifiable(_projects);
@@ -22,160 +311,135 @@ class InMemoryProjectRepository extends ChangeNotifier implements ProjectReposit
   List<Task> get tasks => List.unmodifiable(_tasks);
 
   @override
-  List<Task> tasksOf(int projectId) => _tasks.where((t) => t.projectId == projectId).toList();
+  List<Task> tasksOf(int projectId) =>
+      _tasks.where((task) => task.projectId == projectId).toList();
 
   @override
-  int get activeProjectCount => _projects.where((p) => p.status != ProjectStatus.completed).length;
+  int get activeProjectCount => _projects
+      .where((project) => project.status != ProjectStatus.completed)
+      .length;
 
   @override
-  int get pendingTaskCount {
-    final ids = _projects.map((p) => p.id).toSet();
-    return _tasks.where((t) => !t.isCompleted && ids.contains(t.projectId)).length;
+  int get pendingTaskCount => _tasks.where((task) => !task.isCompleted).length;
+
+  Database get _ready =>
+      _db ?? (throw StateError('Project database is not initialized.'));
+
+  Future<void> _reload() async {
+    _projects = (await _ready.query(
+      'projects',
+      orderBy: 'id ASC',
+    )).map(_projectFromRow).toList();
+    _tasks = (await _ready.query(
+      'tasks',
+      orderBy: 'id ASC',
+    )).map(_taskFromRow).toList();
+    notifyListeners();
   }
 
   @override
   Future<int> insertProject(Project project) async {
-    final id = _nextProjectId++;
-    _projects.insert(
-      0,
-      Project(id: id, name: project.name, description: project.description, status: project.status),
-    );
-    notifyListeners();
+    final id = await _ready.insert('projects', _projectToRow(project));
+    await _reload();
     return id;
   }
 
   @override
   Future<void> updateProject(Project project) async {
-    final i = _projects.indexWhere((p) => p.id == project.id);
-    if (i >= 0) {
-      _projects[i] = project;
-      notifyListeners();
-    }
+    await _ready.update(
+      'projects',
+      _projectToRow(project),
+      where: 'id = ?',
+      whereArgs: [project.id],
+    );
+    await _reload();
   }
 
   @override
   Future<void> deleteProject(int projectId) async {
-    _tasks.removeWhere((t) => t.projectId == projectId);
-    _projects.removeWhere((p) => p.id == projectId);
-    notifyListeners();
+    await _ready.delete('projects', where: 'id = ?', whereArgs: [projectId]);
+    await _reload();
   }
 
   @override
   Future<int> insertTask(Task task) async {
-    final id = _nextTaskId++;
-    _tasks.add(task.copyWith(id: id));
-    notifyListeners();
+    final id = await _ready.insert('tasks', _taskToRow(task));
+    await _reload();
     return id;
   }
 
   @override
   Future<void> updateTask(Task task) async {
-    final i = _tasks.indexWhere((t) => t.id == task.id);
-    if (i >= 0) {
-      // Keep status coherent with the completion flag (as the Room mapper does).
-      _tasks[i] = task.copyWith(status: task.effectiveStatus);
-      notifyListeners();
-    }
+    await _ready.update(
+      'tasks',
+      _taskToRow(task),
+      where: 'id = ?',
+      whereArgs: [task.id],
+    );
+    await _reload();
   }
 
   @override
   Future<void> deleteTask(int taskId) async {
-    _tasks.removeWhere((t) => t.id == taskId);
-    notifyListeners();
-  }
-
-  void _seed() {
-    final now = DateTime.now();
-    DateTime inDays(int d) => DateTime(now.year, now.month, now.day).add(Duration(days: d));
-
-    Project p(String name, String brief, ProjectStatus status) {
-      final project = Project(id: _nextProjectId++, name: name, description: brief, status: status);
-      _projects.add(project);
-      return project;
-    }
-
-    void t(
-      Project project,
-      String title, {
-      TaskStatus status = TaskStatus.todo,
-      TaskPriority priority = TaskPriority.p2,
-      int? due,
-      String? assignee,
-      int points = 3,
-    }) {
-      _tasks.add(
-        Task(
-          id: _nextTaskId++,
-          projectId: project.id,
-          title: title,
-          isCompleted: status == TaskStatus.done,
-          status: status,
-          priority: priority,
-          dueDate: due == null ? null : inDays(due),
-          assignee: assignee,
-          storyPoints: points,
-        ),
-      );
-    }
-
-    final erp = p(
-      'ERP Core Implementation',
-      'Unified finance, procurement and HR modules on a single ERP core with '
-          'real-time ledger reconciliation.\n[risk=moderate;soc2=on;domains=backend,api]',
-      ProjectStatus.inProgress,
-    );
-    final zeroTrust = p(
-      'Zero Trust Infrastructure',
-      'Network segmentation, continuous identity verification and policy-as-code '
-          'for every corporate workload.\n[risk=high;soc2=on;domains=api,backend,mobile]',
-      ProjectStatus.atRisk,
-    );
-    final cloud = p(
-      'Cloud Migration Wave 2',
-      'Lift-and-optimize of 42 legacy services to the multi-region landing zone '
-          'with FinOps guardrails.\n[risk=low;soc2=on;domains=data]',
-      ProjectStatus.inProgress,
-    );
-    final dataLake = p(
-      'Zero Trust Data Lake & Audit Vault',
-      'Unified distributed audit deployment with homomorphic encryption for banking '
-          'transaction telemetry and GDPR / DORA data sovereignty.\n'
-          '[risk=moderate;soc2=on;domains=backend,api]',
-      ProjectStatus.planning,
-    );
-    final portal = p(
-      'Customer Portal Revamp',
-      'Self-service portal with SSO, accessibility AA and a redesigned billing journey.',
-      ProjectStatus.completed,
-    );
-
-    t(erp, 'provision:kickoff', status: TaskStatus.done, priority: TaskPriority.p1, due: -20, assignee: 'Alejandro Vance', points: 2);
-    t(erp, 'provision:raci', status: TaskStatus.done, due: -14, assignee: 'M. Ramos', points: 2);
-    t(erp, 'General ledger data migration', status: TaskStatus.inProgress, priority: TaskPriority.p0, due: 3, assignee: 'K. Leung', points: 8);
-    t(erp, 'Procurement approval workflows', status: TaskStatus.review, priority: TaskPriority.p1, due: 6, assignee: 'T. Alvarez', points: 5);
-    t(erp, 'Payroll integration test plan', priority: TaskPriority.p2, due: 12, assignee: 'L. Pérez', points: 3);
-    t(erp, 'Finance UAT sign-off', priority: TaskPriority.p1, due: 21, assignee: 'Alejandro Vance', points: 3);
-
-    t(zeroTrust, 'provision:kickoff', status: TaskStatus.done, priority: TaskPriority.p1, due: -30, assignee: 'K. Leung', points: 2);
-    t(zeroTrust, 'Micro-segmentation of core VLANs', status: TaskStatus.inProgress, priority: TaskPriority.p0, due: -2, assignee: 'D. Novak', points: 8);
-    t(zeroTrust, 'Network validation bottleneck review', priority: TaskPriority.p0, due: 2, assignee: 'T. Alvarez', points: 5);
-    t(zeroTrust, 'Device posture policy rollout', status: TaskStatus.review, priority: TaskPriority.p1, due: 5, assignee: 'S. Kim', points: 5);
-    t(zeroTrust, 'Privileged access vault onboarding', priority: TaskPriority.p1, due: 9, assignee: 'K. Leung', points: 5);
-    t(zeroTrust, 'Pen-test remediation backlog', priority: TaskPriority.p2, due: 15, assignee: 'L. Pérez', points: 3);
-
-    t(cloud, 'provision:kickoff', status: TaskStatus.done, due: -40, assignee: 'D. Novak', points: 2);
-    t(cloud, 'Landing zone hardening', status: TaskStatus.done, priority: TaskPriority.p1, due: -18, assignee: 'D. Novak', points: 5);
-    t(cloud, 'Migrate billing services', status: TaskStatus.done, priority: TaskPriority.p1, due: -7, assignee: 'K. Leung', points: 8);
-    t(cloud, 'Migrate reporting services', status: TaskStatus.inProgress, due: 4, assignee: 'S. Kim', points: 5);
-    t(cloud, 'FinOps cost dashboards', status: TaskStatus.review, priority: TaskPriority.p3, due: 8, assignee: 'M. Ramos', points: 2);
-
-    t(dataLake, 'provision:kickoff', priority: TaskPriority.p1, due: 5, assignee: 'Alejandro Vance', points: 2);
-    t(dataLake, 'provision:raci', due: 9, assignee: 'M. Ramos', points: 2);
-    t(dataLake, 'Homomorphic encryption spike', priority: TaskPriority.p2, due: 18, assignee: 'S. Kim', points: 5);
-
-    t(portal, 'SSO & accessibility audit', status: TaskStatus.done, due: -60, assignee: 'L. Pérez', points: 3);
-    t(portal, 'Billing journey redesign', status: TaskStatus.done, due: -45, assignee: 'T. Alvarez', points: 5);
-    t(portal, 'Go-live hypercare', status: TaskStatus.done, due: -30, assignee: 'Alejandro Vance', points: 3);
+    await _ready.delete('tasks', where: 'id = ?', whereArgs: [taskId]);
+    await _reload();
   }
 }
 
+Map<String, Object?> _projectToRow(Project project) => {
+  'name': project.name,
+  'description': project.description,
+  'status': project.status.name,
+};
+
+Project _projectFromRow(Map<String, Object?> row) => Project(
+  id: row['id']! as int,
+  name: row['name']! as String,
+  description: row['description']! as String,
+  status: ProjectStatus.values.byName(row['status']! as String),
+);
+
+Map<String, Object?> _taskToRow(Task task) => {
+  'project_id': task.projectId,
+  'title': task.title,
+  'is_completed': task.isCompleted ? 1 : 0,
+  'evidence_photo_uri': task.evidencePhotoPath,
+  'status': _taskStatusToDb(task.effectiveStatus),
+  'priority': task.priority.name.toUpperCase(),
+  'due_date': task.dueDate?.millisecondsSinceEpoch,
+  'assignee': task.assignee,
+  'story_points': task.storyPoints,
+  'description': task.description,
+};
+
+Task _taskFromRow(Map<String, Object?> row) => Task(
+  id: row['id']! as int,
+  projectId: row['project_id']! as int,
+  title: row['title']! as String,
+  isCompleted: (row['is_completed']! as int) == 1,
+  evidencePhotoPath: row['evidence_photo_uri'] as String?,
+  status: _taskStatusFromDb(row['status']! as String),
+  priority: TaskPriority.values.byName(
+    (row['priority']! as String).toLowerCase(),
+  ),
+  dueDate: row['due_date'] == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(row['due_date']! as int),
+  assignee: row['assignee'] as String?,
+  storyPoints: row['story_points']! as int,
+  description: row['description'] as String?,
+);
+
+String _taskStatusToDb(TaskStatus status) => switch (status) {
+  TaskStatus.todo => 'TODO',
+  TaskStatus.inProgress => 'IN_PROGRESS',
+  TaskStatus.review => 'REVIEW',
+  TaskStatus.done => 'DONE',
+};
+
+TaskStatus _taskStatusFromDb(String value) => switch (value) {
+  'IN_PROGRESS' => TaskStatus.inProgress,
+  'REVIEW' => TaskStatus.review,
+  'DONE' => TaskStatus.done,
+  _ => TaskStatus.todo,
+};

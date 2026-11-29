@@ -8,6 +8,7 @@ import 'package:mdeps_flutter/core/l10n/l10n.dart';
 import 'package:mdeps_flutter/core/ui/shell_navigator.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 abstract final class AppScopeTestAccess {
   static AppServices of(BuildContext context) => AppScope.of(context);
@@ -35,7 +36,11 @@ VantagePmoApp _testApp() {
     return http.Response('', 204);
   });
   return VantagePmoApp(
-    services: AppServices(authRepository: RemoteAuthRepository(client: client)),
+    autoActivateLocalData: false,
+    services: AppServices(
+      authRepository: RemoteAuthRepository(client: client),
+      localDatabaseInMemory: true,
+    ),
   );
 }
 
@@ -62,9 +67,17 @@ Future<void> _signIn(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField).at(1), 'Secret#2025');
   await tester.tap(find.text(es('iam_login_sign_in')));
   await _advance(tester, 2500);
+  final services = AppScopeTestAccess.of(
+    tester.element(find.byType(MaterialApp)),
+  );
+  await tester.runAsync(services.activateLocalDataForCurrentUser);
+  await tester.pump();
 }
 
 void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     // Phone-sized viewport like the Figma frames (402×874).

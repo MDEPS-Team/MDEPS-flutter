@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
+import 'package:mdeps_flutter/iam/application/iam_controllers.dart';
+import 'package:mdeps_flutter/iam/domain/biometric_authenticator.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -111,4 +113,30 @@ void main() {
     expect(prefs.getString('profile_avatar_uri'), 'avatar:blue');
     repository.dispose();
   });
+
+  test('biometric sign in unlocks an existing local profile', () async {
+    SharedPreferences.setMockInitialValues({
+      'profile_user_id': '1',
+      'profile_user_username': 'ana',
+      'profile_user_email': 'ana@example.com',
+      'profile_user_name': 'Ana',
+      'profile_user_role': 'Project Leader',
+    });
+    final repository = RemoteAuthRepository(
+      client: MockClient((_) async => http.Response('', 500)),
+    );
+    final controller = IamController(repository, _ApprovedBiometrics());
+
+    await controller.signInWithBiometrics();
+
+    expect(controller.isAuthenticated, isTrue);
+    expect(controller.user?.name, 'Ana');
+    controller.dispose();
+    repository.dispose();
+  });
+}
+
+class _ApprovedBiometrics implements BiometricAuthenticator {
+  @override
+  Future<bool> authenticate() async => true;
 }

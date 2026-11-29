@@ -1,15 +1,43 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mdeps_flutter/core/l10n/l10n.dart';
 import 'package:mdeps_flutter/core/theme/vx_colors.dart';
 
-/// Prefix of evidence captured by the simulated camera (no device camera
-/// plugin is bundled in this static UI build).
-const mockEvidencePrefix = 'mock-evidence:';
-
-/// Evidence camera: dark viewfinder with a shutter button. Returns an
-/// evidence reference via `Navigator.pop`.
-class EvidenceCameraScreen extends StatelessWidget {
+/// Evidence camera retaining the existing visual shell while delegating the
+/// actual rear-camera capture to the platform picker.
+class EvidenceCameraScreen extends StatefulWidget {
   const EvidenceCameraScreen({super.key});
+
+  @override
+  State<EvidenceCameraScreen> createState() => _EvidenceCameraScreenState();
+}
+
+class _EvidenceCameraScreenState extends State<EvidenceCameraScreen> {
+  final _picker = ImagePicker();
+  bool _capturing = false;
+
+  Future<void> _capture() async {
+    if (_capturing) return;
+    setState(() => _capturing = true);
+    try {
+      final photo = await _picker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.rear,
+        imageQuality: 92,
+      );
+      if (photo != null && mounted) Navigator.pop(context, photo.path);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('pto_camera_permission_denied'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _capturing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +59,11 @@ class EvidenceCameraScreen extends StatelessWidget {
                   border: Border.all(color: Colors.white24),
                 ),
                 child: const Center(
-                  child: Icon(Icons.center_focus_weak, size: 96, color: Colors.white38),
+                  child: Icon(
+                    Icons.center_focus_weak,
+                    size: 96,
+                    color: Colors.white38,
+                  ),
                 ),
               ),
             ),
@@ -49,7 +81,11 @@ class EvidenceCameraScreen extends StatelessWidget {
                   const SizedBox(width: 4),
                   Text(
                     context.tr('pto_camera_title'),
-                    style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ],
               ),
@@ -63,10 +99,7 @@ class EvidenceCameraScreen extends StatelessWidget {
                   button: true,
                   label: context.tr('pto_a11y_capture_evidence_photo'),
                   child: GestureDetector(
-                    onTap: () => Navigator.pop(
-                      context,
-                      '$mockEvidencePrefix${DateTime.now().millisecondsSinceEpoch}',
-                    ),
+                    onTap: _capture,
                     child: Container(
                       width: 76,
                       height: 76,
@@ -75,9 +108,19 @@ class EvidenceCameraScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 3),
                       ),
-                      child: const DecoratedBox(
-                        decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                        child: Icon(Icons.camera_alt, color: Vx.blue),
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        child: _capturing
+                            ? const Padding(
+                                padding: EdgeInsets.all(20),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.camera_alt, color: Vx.blue),
                       ),
                     ),
                   ),
@@ -92,29 +135,47 @@ class EvidenceCameraScreen extends StatelessWidget {
 }
 
 class EvidenceThumbnail extends StatelessWidget {
-  const EvidenceThumbnail({super.key, required this.path, required this.semanticLabel});
+  const EvidenceThumbnail({
+    super.key,
+    required this.path,
+    required this.semanticLabel,
+  });
 
   final String path;
   final String semanticLabel;
 
   @override
   Widget build(BuildContext context) {
+    final file = File(path);
     return Semantics(
       image: true,
       label: semanticLabel,
-      child: Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF2F7BF5), Color(0xFF0B47B0)],
-          ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: file.existsSync()
+              ? Image.file(
+                  file,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const _EvidenceFallback(),
+                )
+              : const _EvidenceFallback(),
         ),
-        child: const Icon(Icons.photo, color: Colors.white),
       ),
     );
   }
+}
+
+class _EvidenceFallback extends StatelessWidget {
+  const _EvidenceFallback();
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(colors: [Color(0xFF2F7BF5), Color(0xFF0B47B0)]),
+    ),
+    child: Icon(Icons.photo, color: Colors.white),
+  );
 }

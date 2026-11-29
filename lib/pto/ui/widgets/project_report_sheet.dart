@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:mdeps_flutter/core/l10n/l10n.dart';
 import 'package:mdeps_flutter/core/theme/vx_colors.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_controls.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_widgets.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
+import 'package:mdeps_flutter/pto/application/project_pdf_exporter.dart';
 import 'package:mdeps_flutter/pto/ui/pto_ui_extensions.dart';
+import 'package:share_plus/share_plus.dart';
 
-/// Project report preview (replaces the Android `PdfDocument` export): shows
-/// the same content the PDF had and lets the user copy it as text.
+/// Project report preview and native PDF share flow.
 Future<void> showProjectReportSheet(
   BuildContext context, {
   required Project project,
@@ -21,31 +21,22 @@ Future<void> showProjectReportSheet(
       expand: false,
       initialChildSize: 0.7,
       maxChildSize: 0.95,
-      builder: (context, scroll) => _ReportBody(project: project, tasks: tasks, scroll: scroll),
+      builder: (context, scroll) =>
+          _ReportBody(project: project, tasks: tasks, scroll: scroll),
     ),
   );
 }
 
 class _ReportBody extends StatelessWidget {
-  const _ReportBody({required this.project, required this.tasks, required this.scroll});
+  const _ReportBody({
+    required this.project,
+    required this.tasks,
+    required this.scroll,
+  });
 
   final Project project;
   final List<Task> tasks;
   final ScrollController scroll;
-
-  String _asText(BuildContext context) {
-    final b = StringBuffer()
-      ..writeln(project.displayName(context))
-      ..writeln('${context.tr('pto_project_status_label')}: ${project.status.label(context)}')
-      ..writeln()
-      ..writeln(project.displayDescription(context))
-      ..writeln()
-      ..writeln(context.tr('pto_tasks_section_title'));
-    for (final t in tasks) {
-      b.writeln('${t.isCompleted ? '[x]' : '[ ]'} ${t.displayTitle(context)}');
-    }
-    return b.toString();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,14 +50,21 @@ class _ReportBody extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           project.displayName(context),
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.ink),
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: p.ink,
+          ),
         ),
         Text(
           '${context.tr('pto_project_status_label')}: ${project.status.label(context)}',
           style: TextStyle(color: p.muted),
         ),
         const SizedBox(height: 12),
-        Text(project.displayDescription(context), style: TextStyle(color: p.ink, height: 1.4)),
+        Text(
+          project.displayDescription(context),
+          style: TextStyle(color: p.ink, height: 1.4),
+        ),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -84,24 +82,60 @@ class _ReportBody extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  t.isCompleted ? Icons.check_circle : Icons.radio_button_unchecked,
+                  t.isCompleted
+                      ? Icons.check_circle
+                      : Icons.radio_button_unchecked,
                   size: 18,
                   color: t.isCompleted ? Vx.green : p.muted,
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: Text(t.displayTitle(context), style: TextStyle(color: p.ink))),
+                Expanded(
+                  child: Text(
+                    t.displayTitle(context),
+                    style: TextStyle(color: p.ink),
+                  ),
+                ),
               ],
             ),
           ),
         const SizedBox(height: 20),
         VxButton(
-          text: MaterialLocalizations.of(context).copyButtonLabel,
-          leadingIcon: Icons.copy,
+          text: context.tr('pto_export_pdf'),
+          leadingIcon: Icons.picture_as_pdf,
           style: VxButtonStyle.blue,
           onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: _asText(context)));
-            if (context.mounted) {
-              Navigator.pop(context);
+            try {
+              final result = await ProjectPdfExporter.generateAndShare(
+                project: project,
+                projectName: project.displayName(context),
+                projectDescription: project.displayDescription(context),
+                projectStatus: project.status.label(context),
+                tasks: tasks,
+                taskTitle: (task) => task.displayTitle(context),
+                labels: ProjectPdfLabels(
+                  reportTitle: context.tr('pto_pdf_report_title'),
+                  status: context.tr('pto_pdf_status_label'),
+                  description: context.tr('pto_pdf_description_label'),
+                  tasks: context.tr('pto_pdf_tasks_header'),
+                  completed: context.tr('pto_pdf_task_completed'),
+                  pending: context.tr('pto_pdf_task_pending'),
+                  evidenceYes: context.tr('pto_pdf_evidence_yes'),
+                  evidenceNo: context.tr('pto_pdf_evidence_no'),
+                  chooserTitle: context.tr('pto_export_pdf_chooser_title'),
+                ),
+              );
+              if (context.mounted &&
+                  result.status == ShareResultStatus.unavailable) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(context.tr('pto_export_pdf_no_app'))),
+                );
+              }
+            } on Object {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(context.tr('pto_export_pdf_failed'))),
+                );
+              }
             }
           },
         ),
