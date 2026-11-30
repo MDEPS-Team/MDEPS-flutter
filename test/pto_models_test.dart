@@ -126,4 +126,104 @@ void main() {
       );
     });
   });
+  group('Collaboration task transitions', () {
+    const pending = Task(
+      id: 9,
+      projectId: 3,
+      title: 'Review delivery plan',
+      isCompleted: false,
+      assignee: 'Ana',
+    );
+
+    test('advances from pending through review and completes at Done', () {
+      final inProgress = pending.movedTo(pending.effectiveStatus.next!);
+      final review = inProgress.movedTo(inProgress.effectiveStatus.next!);
+      final completed = review.movedTo(review.effectiveStatus.next!);
+
+      expect(pending.effectiveStatus, TaskStatus.todo);
+      expect(inProgress.effectiveStatus, TaskStatus.inProgress);
+      expect(inProgress.isCompleted, isFalse);
+      expect(review.effectiveStatus, TaskStatus.review);
+      expect(review.isCompleted, isFalse);
+      expect(completed.effectiveStatus, TaskStatus.done);
+      expect(completed.isCompleted, isTrue);
+      expect(completed.effectiveStatus.next, isNull);
+      expect(completed.id, pending.id);
+      expect(completed.projectId, pending.projectId);
+      expect(completed.title, pending.title);
+      expect(completed.assignee, pending.assignee);
+    });
+
+    test('moving a completed task back to pending clears completion', () {
+      final completed = pending.movedTo(TaskStatus.done);
+
+      final reopened = completed.movedTo(TaskStatus.todo);
+
+      expect(completed.isCompleted, isTrue);
+      expect(reopened.isCompleted, isFalse);
+      expect(reopened.effectiveStatus, TaskStatus.todo);
+    });
+
+    for (final (status, completed, expected) in [
+      ('Pending', false, TaskStatus.todo),
+      ('In Progress', false, TaskStatus.inProgress),
+      ('Completed', false, TaskStatus.done),
+      ('In Progress', true, TaskStatus.done),
+    ]) {
+      test('decodes "$status" with completed=$completed', () async {
+        final service = _service(
+          (_) async => http.Response(
+            jsonEncode([
+              {
+                'id': 9,
+                'project': 'Atlas',
+                'title': 'Review delivery plan',
+                'status': status,
+                'completed': completed,
+              },
+            ]),
+            200,
+          ),
+        );
+
+        final record = (await service.fetchTasks()).single;
+
+        expect(record.task.effectiveStatus, expected);
+        expect(record.task.isCompleted, expected == TaskStatus.done);
+      });
+    }
+
+    test(
+      'sends the accepted API labels and completion when moving a task',
+      () async {
+        final updates = <(String, Object?, Object?, Object?)>[];
+        final service = _service((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          updates.add((
+            request.url.path,
+            body['status'],
+            body['completed'],
+            body['progress'],
+          ));
+          return http.Response('', 204);
+        });
+
+        await service.updateTask(42, pending, 'Atlas');
+        final inProgress = pending.movedTo(TaskStatus.inProgress);
+        await service.updateTask(42, inProgress, 'Atlas');
+        await service.updateTask(
+          42,
+          inProgress.movedTo(TaskStatus.done),
+          'Atlas',
+        );
+
+        const path = '/api/v1/collaboration-tasks/42';
+        expect(updates, [
+          (path, 'To Do', false, 0),
+          (path, 'In Progress', false, 0),
+          (path, 'Done', true, 100),
+        ]);
+      },
+    );
+  });
 }
