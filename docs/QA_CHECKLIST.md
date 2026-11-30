@@ -43,3 +43,22 @@ Para probar offline, autenticar primero y cargar datos con red. Cerrar completam
 - [ ] **PM-05 — Tema.** Alternar Dark Studio. Esperado: aplicar al resto de la app y conservarlo tras reiniciar.
 - [ ] **PM-06 — Offline.** Cambiar una preferencia sin red y reiniciar. Esperado: conservarla localmente. Reconectar no demuestra que se haya enviado automáticamente.
 - [ ] **PM-07 — Cambio de usuario.** Entrar con otra cuenta. Esperado: proyectos/riesgos separados por usuario. Registrar si preferencias o avatar se comparten: varias claves de SharedPreferences son globales.
+
+## Proyectos y tareas Kanban
+
+- [ ] **PTO-01 — Crear iniciativa.** Usar nombre único, descripción, estado y gate no feriado. Esperado: aparecer en la lista y abrir detalle con los datos elegidos.
+- [ ] **PTO-02 — Validación y cancelar.** Crear sin nombre; después completar y descartar. Esperado: no guardar incompletos ni al cancelar.
+- [ ] **PTO-03 — Persistencia.** Reiniciar tras crear. Esperado: encontrar la iniciativa en SQLite. Con red, verificar Railway aparte; verla localmente no demuestra respaldo remoto.
+- [ ] **PTO-04 — Buscar y filtrar.** Buscar nombre QA y alternar estados. Esperado: lista consistente y estado vacío comprensible.
+- [ ] **PTO-05 — Edición general de proyecto (BLOCKED en la UI actual).** Controlador y repositorio exponen `updateProject`, pero no hay formulario general en las pantallas inspeccionadas. No marcar PASS. Cuando exista, cambiar nombre, descripción y estado, guardar y verificar persistencia local/remota.
+- [ ] **KB-01 — Crear tarea.** Elegir proyecto, título, responsable, prioridad, puntos y fecha. Esperado: tarjeta con esos datos en su columna correspondiente.
+- [ ] **KB-02 — Validación.** Crear sin título o proyecto. Esperado: impedir guardado y permitir corregir.
+- [ ] **KB-03 — Editar estado.** Mover por To Do, In Progress, Review y Done con los controles disponibles. Esperado: una sola tarjeta en la columna nueva y contadores actualizados; Done significa completada.
+- [ ] **KB-04 — Deshacer.** Mover y usar Undo. Esperado: recuperar estado anterior y persistirlo al reiniciar.
+- [ ] **KB-05 — Edición general de tarea (BLOCKED en la UI actual).** No hay formulario para reabrir título, descripción o responsable. Registrar la limitación; crear otra tarjeta no es editar. Cuando exista, cambiar campos y comprobar persistencia y sincronización.
+- [ ] **KB-06 — Evidencia Android.** Capturar foto para una tarea desde el detalle de proyecto. Esperado: controlar permiso, mostrar miniatura y mantener referencia tras reiniciar. Rechazar permiso debe permitir volver sin cerrar la app.
+- [ ] **KB-07 — Offline.** Con datos cargados, desconectar y crear o mover tarjetas. Esperado: conservar cambios localmente. Registrar al reactivar con red: no existe cola automática que garantice envío y una descarga puede sobrescribirlos.
+- [ ] **KB-08 — Filtros.** Alternar proyecto y buscar título o responsable. Esperado: tarjetas y contadores coherentes con cada filtro.
+- [ ] **PTO-06 — Borrado de datos QA.** Borrar tarjeta y confirmar borrado de iniciativa de pruebas. Esperado: actualizar listas y relaciones locales. Si falla DELETE remoto, registrar posible reaparición tras descargar.
+
+Apoyo automatizado: `flutter test test/sqlite_repositories_test.dart test/railway_sync_test.dart`. Usa transporte simulado y no reemplaza las pruebas de UI.
