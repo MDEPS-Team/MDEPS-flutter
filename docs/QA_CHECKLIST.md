@@ -62,3 +62,20 @@ Para probar offline, autenticar primero y cargar datos con red. Cerrar completam
 - [ ] **PTO-06 — Borrado de datos QA.** Borrar tarjeta y confirmar borrado de iniciativa de pruebas. Esperado: actualizar listas y relaciones locales. Si falla DELETE remoto, registrar posible reaparición tras descargar.
 
 Apoyo automatizado: `flutter test test/sqlite_repositories_test.dart test/railway_sync_test.dart`. Usa transporte simulado y no reemplaza las pruebas de UI.
+
+## Gobernanza, riesgos y feriados
+
+- [ ] **GRO-01 — Crear riesgo.** Agregar título y descripción en proyecto QA. Esperado: asociación correcta, severidad/estado visibles y persistencia al reiniciar.
+- [ ] **GRO-02 — Matriz.** Abrir la pantalla de riesgos del proyecto. Esperado: lista de riesgos activos con severidad y estado coherentes; la pantalla actual no ofrece una matriz numérica editable de probabilidad por impacto ni filtros propios. Registrar BLOCKED si se exige ese comportamiento adicional.
+- [ ] **GRO-03 — Resolver y deshacer.** Deslizar riesgo y usar Undo. Esperado: retirar/restaurar condición activa e indicadores. Repetir sin Undo y reiniciar para comprobar resolución.
+- [ ] **GRO-04 — Separación.** Abrir riesgos de dos proyectos. Esperado: evitar asociaciones cruzadas y comprobar `segment` si se revisa Railway.
+- [ ] **GRO-05 — Hito normal.** Programar título y fecha no feriada, por ejemplo `2026-12-10`. Esperado: guardar y mostrar en la línea de tiempo.
+- [ ] **HOL-01 — Gate feriado.** Elegir `2026-12-25` al crear una iniciativa con catálogo cargado. Esperado: mostrar Navidad y bloquear hasta cambiar fecha.
+- [ ] **HOL-02 — Nuevo hito feriado.** Seleccionar `2026-12-08` o `2026-12-25`. Esperado: nombre del feriado y Save deshabilitado; fecha no feriada y título válido permiten guardar.
+- [ ] **HOL-03 — Hito existente.** Usar fixture local de hito ya guardado en feriado. Esperado: indicador con nombre. No crearlo mediante el formulario que debe bloquearlo.
+- [ ] **HOL-04 — Caché persistente.** Cargar con red, cerrar completamente, desconectar y entrar con perfil local. Esperado: detectar mediante `gro_public_holidays_2026_PE`, no solo por memoria.
+- [ ] **HOL-05 — Sin caché ni red.** Usar AVD de pruebas limpio sin conexión. Esperado actual: catálogo vacío; registrar que puede permitir fechas que normalmente se bloquearían.
+- [ ] **HOL-06 — Otro año.** Elegir fecha fuera de 2026. Esperado actual: no asumir detección; GRO carga 2026/PE. Registrar BLOCKED si se exige validar otros años.
+- [ ] **HOL-07 — Hora y parsing.** Ejecutar `flutter test test/public_holiday_test.dart`. Esperado: detectar feriados con distintas horas, validar caché con HTTP simulado y comprobar bloqueo del diálogo.
+
+Consultar [arquitectura](ARCHITECTURE.md) para interpretar los límites offline y [configuración](../SETUP_GUIDE.md) para preparar feriados y biometría. Adjuntar los fallos encontrados antes de considerar una entrega aprobada.
