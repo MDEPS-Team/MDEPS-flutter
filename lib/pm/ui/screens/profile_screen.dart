@@ -4,6 +4,7 @@ import 'package:mdeps_flutter/core/l10n/l10n.dart';
 import 'package:mdeps_flutter/core/theme/vx_colors.dart';
 import 'package:mdeps_flutter/core/ui/shell_navigator.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_widgets.dart';
+import 'package:mdeps_flutter/iam/ui/screens/terms_screen.dart';
 import 'package:mdeps_flutter/pm/application/profile_controller.dart';
 import 'package:mdeps_flutter/pm/domain/profile_models.dart';
 import 'package:mdeps_flutter/pm/ui/widgets/profile_sheets.dart';
@@ -159,6 +160,17 @@ class ProfileScreen extends StatelessWidget {
                       )
                     : const Icon(Icons.check),
                 label: Text(context.tr('iam_profile_save'), style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => openTerms(context),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                icon: const Icon(Icons.shield_outlined, color: Vx.blue),
+                label: Text(
+                  termsTitle(context),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Vx.blue, fontWeight: FontWeight.w600),
+                ),
               ),
               const SizedBox(height: 14),
               OutlinedButton.icon(
