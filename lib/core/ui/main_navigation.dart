@@ -26,7 +26,8 @@ class MainNavigation extends StatefulWidget {
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> implements ShellNavigator {
+class _MainNavigationState extends State<MainNavigation>
+    implements ShellNavigator {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _tab = ValueNotifier(AppTab.home);
 
@@ -53,25 +54,31 @@ class _MainNavigationState extends State<MainNavigation> implements ShellNavigat
   }
 
   @override
-  Future<T?> push<T>(Widget page) => _nav.push<T>(MaterialPageRoute(builder: (_) => page));
+  Future<T?> push<T>(Widget page) =>
+      _nav.push<T>(MaterialPageRoute(builder: (_) => page));
 
   @override
   void pop() => _nav.maybePop();
 
   @override
-  void openProject(int projectId) => push<void>(ProjectDetailScreen(projectId: projectId));
+  void openProject(int projectId) =>
+      push<void>(ProjectDetailScreen(projectId: projectId));
 
   @override
-  void openProjectRisks(int projectId) => push<void>(RiskMatrixScreen(projectId: projectId));
+  void openProjectRisks(int projectId) =>
+      push<void>(RiskMatrixScreen(projectId: projectId));
 
   @override
-  void openProjectMilestones(int projectId) => push<void>(MilestoneTimelineScreen(projectId: projectId));
+  void openProjectMilestones(int projectId) =>
+      push<void>(MilestoneTimelineScreen(projectId: projectId));
 
   @override
-  void openKanban({int? projectId}) => push<void>(KanbanScreen(initialProjectId: projectId));
+  void openKanban({int? projectId}) =>
+      push<void>(KanbanScreen(initialProjectId: projectId));
 
   @override
-  void openRoadmap(int projectId) => push<void>(RoadmapScreen(projectId: projectId));
+  void openRoadmap(int projectId) =>
+      push<void>(RoadmapScreen(projectId: projectId));
 
   @override
   void createProject() {
@@ -96,7 +103,10 @@ class _MainNavigationState extends State<MainNavigation> implements ShellNavigat
       return;
     }
     settings.onboardingCompleted = true;
-    await showDialog<void>(context: _navigatorKey.currentContext!, builder: (_) => const _OnboardingDialog());
+    await showDialog<void>(
+      context: _navigatorKey.currentContext!,
+      builder: (_) => const _OnboardingDialog(),
+    );
   }
 
   @override
@@ -142,11 +152,31 @@ class _TabShell extends StatelessWidget {
           onDestinationSelected: (i) => tab.value = AppTab.values[i],
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           destinations: [
-            NavigationDestination(icon: const Icon(Icons.home), label: context.tr('nav_tab_home')),
-            NavigationDestination(icon: const Icon(Icons.list), label: context.tr('nav_tab_projects')),
-            NavigationDestination(icon: const Icon(Icons.info), label: context.tr('nav_tab_analytics')),
-            NavigationDestination(icon: const Icon(Icons.check_circle), label: context.tr('nav_tab_governance')),
-            NavigationDestination(icon: const Icon(Icons.person), label: context.tr('nav_tab_profile')),
+            NavigationDestination(
+              icon: const Icon(Icons.home),
+              label: context.tr('nav_tab_home'),
+              tooltip: context.tr('nav_tab_home'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.list),
+              label: context.tr('nav_tab_projects'),
+              tooltip: context.tr('nav_tab_projects'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.info),
+              label: context.tr('nav_tab_analytics'),
+              tooltip: context.tr('nav_tab_analytics'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.check_circle),
+              label: context.tr('nav_tab_governance'),
+              tooltip: context.tr('nav_tab_governance'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.person),
+              label: context.tr('nav_tab_profile'),
+              tooltip: context.tr('nav_tab_profile'),
+            ),
           ],
         ),
       ),
@@ -167,17 +197,35 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['onboarding_step_one_title', 'onboarding_step_two_title', 'onboarding_step_three_title'];
-    const bodies = ['onboarding_step_one_body', 'onboarding_step_two_body', 'onboarding_step_three_body'];
+    const titles = [
+      'onboarding_step_one_title',
+      'onboarding_step_two_title',
+      'onboarding_step_three_title',
+    ];
+    const bodies = [
+      'onboarding_step_one_body',
+      'onboarding_step_two_body',
+      'onboarding_step_three_body',
+    ];
     final last = _step >= 2;
     return AlertDialog(
-      title: Text(context.tr(titles[_step]), style: const TextStyle(fontWeight: FontWeight.w700)),
+      title: Text(
+        context.tr(titles[_step]),
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
       content: Text(context.tr(bodies[_step])),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('onboarding_skip'))),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.tr('onboarding_skip')),
+        ),
         FilledButton(
-          onPressed: last ? () => Navigator.pop(context) : () => setState(() => _step++),
-          child: Text(context.tr(last ? 'onboarding_finish' : 'onboarding_next')),
+          onPressed: last
+              ? () => Navigator.pop(context)
+              : () => setState(() => _step++),
+          child: Text(
+            context.tr(last ? 'onboarding_finish' : 'onboarding_next'),
+          ),
         ),
       ],
     );
