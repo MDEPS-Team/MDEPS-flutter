@@ -40,3 +40,55 @@ Pantallas -> controladores -> contratos y repositorios
 PM y ASS derivan métricas de proyectos, tareas, riesgos e hitos. GRO usa los proyectos para asociar riesgos y PTO recibe repositorios de GRO para coordinar datos de una iniciativa. Estas dependencias se conectan explícitamente en `AppServices`; no son microservicios dentro de Flutter.
 
 Al activar un usuario se inicializan ajustes, preferencias, proyectos, riesgos, hitos, perfil remoto y resumen analítico. Las bases locales cambian con el usuario; algunas preferencias y el catálogo de feriados usan claves globales de SharedPreferences y no tienen el mismo aislamiento.
+
+## Persistencia offline-first y sincronización con Railway
+
+### Almacenamiento
+
+| Datos | Mecanismo |
+| --- | --- |
+| Proyectos y tareas | `PtoDatabase`, archivo `pto_database.db`, identificadores locales y `remote_id`. |
+| Riesgos e hitos | `GroDatabase`, archivo `gro_database.db`; riesgos con `remote_id`, hitos locales. |
+| Tokens, identidad, avatar y preferencias | SharedPreferences; guardar la referencia al avatar no sube la imagen al backend. |
+| Feriados | Caché de memoria y JSON en SharedPreferences por año/país. |
+| Evidencia fotográfica | Referencia local asociada a una tarea; no hay carga de imágenes a Railway en este flujo. |
+
+Las bases se crean bajo el directorio de bases de datos, dentro de `mdeps/<usuario_sanitizado>/`. `AppServices` habilita datos demo por defecto con `seedDemoData: true`; ver registros iniciales no certifica una descarga del servidor.
+
+### Lectura al activar el usuario
+
+```text
+Usuario autenticado o restaurado
+  -> abrir SQLite del usuario
+  -> cargar filas locales en los repositorios
+  -> intentar GET de proyectos/tareas y luego riesgos
+       -> éxito: insertar/actualizar filas por remote_id y recargar
+       -> fallo: conservar los datos locales
+  -> cargar hitos locales, perfil/preferencias y resumen analítico
+```
+
+Los proyectos también pueden coincidir por nombre normalizado al importar. Las tareas se asocian al proyecto por nombre y los riesgos usan el nombre como `segment`. Los identificadores local y remoto no son intercambiables. El refresco inserta o actualiza, pero no elimina automáticamente filas locales ausentes de la respuesta.
+
+### Escritura de proyectos, tareas y riesgos
+
+```text
+Acción -> controlador -> insertar/actualizar SQLite
+                           |
+                           +-> intentar POST/PUT en Railway
+                                -> éxito: guardar remote_id si se creó
+                                -> fallo: conservar cambio local
+                           |
+                           +-> recargar listas y notificar a la UI
+```
+
+La eliminación intenta primero DELETE remoto si conoce `remote_id` y después borra localmente incluso si falla la red. Los hitos no tienen un adaptador remoto equivalente. ASS combina cálculos locales con un resumen remoto cuando está disponible.
+
+### Límites del respaldo remoto
+
+No existe outbox, cola persistente de reintentos, sincronizador en segundo plano, resolución de conflictos ni tombstones de borrado. Recuperar la conexión o llamar a `syncFromRemote()` no garantiza subir cambios pendientes: ese método descarga datos. Una edición posterior puede intentar crear un registro que aún no tenga `remote_id`.
+
+Una descarga puede sobrescribir ediciones locales; un borrado cuyo DELETE falló puede reaparecer. La caché permite continuidad local, pero no garantiza un respaldo completo ni convergencia entre dispositivos. Verifica local y remoto por separado en QA.
+
+Los tokens están en SharedPreferences y restaurar la sesión no valida su vigencia con el servidor. La biometría desbloquea el perfil local; no renueva credenciales remotas.
+
+La recuperación de contraseña es un flujo de UI con validaciones locales de correo, formato de código y política de contraseña. El repositorio no envía correos, no verifica un código con Railway ni cambia la contraseña remota.
