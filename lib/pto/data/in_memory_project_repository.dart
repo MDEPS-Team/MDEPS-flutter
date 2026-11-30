@@ -344,7 +344,7 @@ class SqliteProjectRepository extends ChangeNotifier
               ? await txn.query(
                   'projects',
                   where: 'LOWER(TRIM(name)) = ?',
-                  whereArgs: [_normalized(item.project.name)],
+                  whereArgs: [projectNameMatchKey(item.project.name)],
                   limit: 1,
                 )
               : const <Map<String, Object?>>[];
@@ -371,8 +371,8 @@ class SqliteProjectRepository extends ChangeNotifier
           final project = localProjects
               .where(
                 (row) =>
-                    _normalized(row['name']! as String) ==
-                    _normalized(item.projectName),
+                    projectNameMatchKey(row['name']! as String) ==
+                    projectNameMatchKey(item.projectName),
               )
               .firstOrNull;
           if (project == null) continue;
@@ -596,8 +596,6 @@ class SqliteProjectRepository extends ChangeNotifier
     return rows.isEmpty ? null : rows.first['name'] as String?;
   }
 }
-
-String _normalized(String value) => value.trim().toLowerCase();
 
 Map<String, Object?> _projectToRow(Project project) => {
   'name': project.name,

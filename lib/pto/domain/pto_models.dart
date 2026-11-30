@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+/// Match key shared by project synchronization and collaboration task linking.
+String projectNameMatchKey(String name) => name.trim().toLowerCase();
+
 enum ProjectStatus { planning, inProgress, atRisk, completed }
 
 @immutable

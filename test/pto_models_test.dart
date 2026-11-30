@@ -226,4 +226,42 @@ void main() {
       },
     );
   });
+  group('Project name matching', () {
+    test(
+      'removes surrounding whitespace while preserving internal spacing',
+      () {
+        const project = Project(
+          id: 3,
+          name: ' \tAtlas  PMO\n ',
+          description: '',
+          status: ProjectStatus.planning,
+        );
+
+        final key = projectNameMatchKey(project.name);
+
+        expect(key, 'atlas  pmo');
+        expect(key, isNot(projectNameMatchKey('Atlas PMO')));
+        expect(project.name, ' \tAtlas  PMO\n ');
+      },
+    );
+
+    test(
+      'matches project and collaboration names without case sensitivity',
+      () {
+        final projectKey = projectNameMatchKey(' Atlas PMO ');
+
+        final sameProjectKey = projectNameMatchKey('aTLAs pmo');
+        final otherProjectKey = projectNameMatchKey('Atlas PMO East');
+
+        expect(sameProjectKey, projectKey);
+        expect(otherProjectKey, isNot(projectKey));
+      },
+    );
+
+    test('a whitespace-only name has an empty match key', () {
+      final key = projectNameMatchKey(' \t\n ');
+
+      expect(key, isEmpty);
+    });
+  });
 }
