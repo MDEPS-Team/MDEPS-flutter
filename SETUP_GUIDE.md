@@ -283,3 +283,25 @@ Prueba aislada con respuestas HTTP simuladas:
 ```powershell
 flutter test test/public_holiday_test.dart
 ```
+
+## 8. Probar autenticación biométrica en Android
+
+### Preparar la huella virtual
+
+1. Inicia un AVD con sensor de huella y una imagen Android compatible con el proyecto.
+2. En los ajustes de seguridad de Android, configura PIN, patrón o contraseña de bloqueo.
+3. Registra una huella. Cuando Android pida tocar el sensor, abre **More (...) > Extended controls > Fingerprint** del emulador, elige una huella, por ejemplo Finger 1, y pulsa **Touch Sensor** las veces necesarias. Algunas opciones requieren abrir el emulador en una ventana separada.
+4. Ejecuta `flutter run -d <ID_ANDROID>` y completa una vez Sign In o Sign Up con red para guardar un perfil local.
+5. Cierra sesión desde Perfil para volver a Sign In sin borrar el perfil guardado.
+
+### Casos de prueba
+
+- Pulsa el acceso biométrico en Sign In y envía **Touch Sensor** con la huella registrada: debe abrir la navegación del perfil guardado.
+- Cancela el diálogo: debe permanecer en Sign In y permitir otro intento.
+- Usa una huella no registrada: Android debe rechazarla sin abrir sesión por ese intento.
+- Prueba sin perfil local: debe informar que no hay un perfil guardado disponible.
+- Comprueba el respaldo por PIN cuando el sistema lo ofrezca. `LocalAuthBiometricAuthenticator` configura `biometricOnly: false`, por lo que la credencial del dispositivo también es válida.
+
+`MainActivity` extiende `FlutterFragmentActivity` y el manifest declara `USE_BIOMETRIC`. No es un permiso runtime de cámara ni se resuelve con un interruptor de permisos biométricos de la app. El acceso local no crea ni renueva tokens de Railway; después de cerrar sesión las operaciones remotas pueden requerir credenciales nuevamente.
+
+Registra versión Android, AVD, método y resultado. Referencia: [controles extendidos oficiales del emulador Android](https://developer.android.com/studio/run/emulator-extended-controls).
