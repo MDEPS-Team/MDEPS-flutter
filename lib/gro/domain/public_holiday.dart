@@ -24,15 +24,20 @@ abstract interface class PublicHolidayCatalog {
 /// Governance rule: milestone dates are compared as local calendar dates,
 /// deliberately ignoring time and timezone components.
 abstract final class MilestoneHolidayPolicy {
-  static PublicHoliday? holidayFor(
-    Milestone milestone,
+  static PublicHoliday? holidayOnDate(
+    DateTime targetDate,
     Iterable<PublicHoliday> holidays,
   ) {
     for (final holiday in holidays) {
-      if (_sameDate(milestone.targetDate, holiday.date)) return holiday;
+      if (_sameDate(targetDate, holiday.date)) return holiday;
     }
     return null;
   }
+
+  static PublicHoliday? holidayFor(
+    Milestone milestone,
+    Iterable<PublicHoliday> holidays,
+  ) => holidayOnDate(milestone.targetDate, holidays);
 
   static bool fallsOnPublicHoliday(
     Milestone milestone,

@@ -54,6 +54,14 @@ class GroController extends ChangeNotifier with UiMessages {
   PublicHoliday? holidayFor(Milestone milestone) =>
       MilestoneHolidayPolicy.holidayFor(milestone, _publicHolidays);
 
+  Future<PublicHoliday?> publicHolidayOn(DateTime targetDate) async {
+    await _loadPublicHolidays();
+    return MilestoneHolidayPolicy.holidayOnDate(
+      targetDate,
+      _publicHolidays,
+    );
+  }
+
   /// Called when a governance screen opens: dedupes seed rows and provisions
   /// a baseline when the project has no governance data at all.
   Future<void> loadGovernanceData(int projectId) async {
@@ -157,6 +165,16 @@ class GroController extends ChangeNotifier with UiMessages {
   ) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) {
+      return;
+    }
+    final holiday = await publicHolidayOn(targetDate);
+    if (holiday != null) {
+      emit(
+        UiMessage(
+          'gro_milestone_holiday_blocked',
+          args: [holiday.localName.isEmpty ? holiday.name : holiday.localName],
+        ),
+      );
       return;
     }
     if (milestoneRepository

@@ -37,15 +37,17 @@ class _MilestoneTimelineScreenState extends State<MilestoneTimelineScreen> {
 
   Future<void> _addMilestone() async {
     final gro = AppScope.of(context).gro;
-    final title = await showDialog<String>(
+    final result = await showDialog<(String, DateTime)>(
       context: context,
-      builder: (_) => const AddMilestoneDialog(),
+      builder: (_) => AddMilestoneDialog(
+        holidayLookup: gro.publicHolidayOn,
+      ),
     );
-    if (title != null) {
+    if (result != null) {
       await gro.addCustomMilestone(
         widget.projectId,
-        title,
-        DateTime.now().add(const Duration(days: 7)),
+        result.$1,
+        result.$2,
       );
     }
   }

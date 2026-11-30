@@ -11,6 +11,8 @@ import 'package:mdeps_flutter/core/ui/widgets/ui_message_listener.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_controls.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_widgets.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
+import 'package:mdeps_flutter/gro/presentation/widgets/public_holiday_indicator.dart';
 import 'package:mdeps_flutter/gro/ui/gro_ui_extensions.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
 import 'package:mdeps_flutter/pto/ui/kanban_labels.dart';
@@ -105,12 +107,15 @@ class _RoadmapScreenState extends State<RoadmapScreen> {
   }
 
   Future<void> _addMilestone() async {
+    final gro = AppScope.of(context).gro;
     final result = await showDialog<(String, DateTime)>(
       context: context,
-      builder: (_) => const _AddMilestoneDialog(),
+      builder: (_) => _AddMilestoneDialog(
+        holidayLookup: gro.publicHolidayOn,
+      ),
     );
     if (result != null && mounted) {
-      await AppScope.of(context).gro.addCustomMilestone(widget.projectId, result.$1, result.$2);
+      await gro.addCustomMilestone(widget.projectId, result.$1, result.$2);
       setState(() => _quarter = null);
     }
   }
@@ -976,7 +981,9 @@ class _MilestoneCard extends StatelessWidget {
 
 /// "New milestone" dialog. Pops with (title, date).
 class _AddMilestoneDialog extends StatefulWidget {
-  const _AddMilestoneDialog();
+  const _AddMilestoneDialog({required this.holidayLookup});
+
+  final Future<PublicHoliday?> Function(DateTime date) holidayLookup;
 
   @override
   State<_AddMilestoneDialog> createState() => _AddMilestoneDialogState();
@@ -985,11 +992,33 @@ class _AddMilestoneDialog extends StatefulWidget {
 class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
   final _title = TextEditingController();
   DateTime _date = DateTime.now().add(const Duration(days: 14));
+  PublicHoliday? _holiday;
+  bool _checkingHoliday = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkHoliday(_date);
+  }
 
   @override
   void dispose() {
     _title.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkHoliday(DateTime date) async {
+    setState(() {
+      _checkingHoliday = true;
+      _holiday = null;
+    });
+    final holiday = await widget.holidayLookup(date);
+    if (mounted) {
+      setState(() {
+        _holiday = holiday;
+        _checkingHoliday = false;
+      });
+    }
   }
 
   @override
@@ -1036,6 +1065,7 @@ class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
                     );
                     if (picked != null) {
                       setState(() => _date = picked);
+                      await _checkHoliday(picked);
                     }
                   },
                   child: Padding(
@@ -1053,6 +1083,19 @@ class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
                   ),
                 ),
               ),
+              if (_checkingHoliday) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              if (_holiday != null) ...[
+                const SizedBox(height: 10),
+                PublicHolidayIndicator(holiday: _holiday!),
+                const SizedBox(height: 4),
+                Text(
+                  context.tr('gro_holiday_choose_another_date'),
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ],
               const SizedBox(height: 14),
               Row(
                 children: [
@@ -1069,7 +1112,7 @@ class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
                     child: VxButton(
                       text: context.tr('gro_add_confirm'),
                       height: 48,
-                      enabled: _title.text.trim().isNotEmpty,
+                      enabled: _title.text.trim().isNotEmpty && !_checkingHoliday && _holiday == null,
                       onPressed: () => Navigator.pop(context, (_title.text.trim(), _date)),
                     ),
                   ),

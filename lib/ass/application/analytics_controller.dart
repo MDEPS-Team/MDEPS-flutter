@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:mdeps_flutter/core/application/derived_controller.dart';
+import 'package:mdeps_flutter/ass/infrastructure/railway_analytics_service.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
 
@@ -28,7 +30,11 @@ enum AnalyticsPeriod {
 
 @immutable
 class ProjectRiskAlert {
-  const ProjectRiskAlert(this.projectId, this.projectName, this.activeHighRiskCount);
+  const ProjectRiskAlert(
+    this.projectId,
+    this.projectName,
+    this.activeHighRiskCount,
+  );
 
   final int projectId;
   final String projectName;
@@ -112,11 +118,15 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
     required this.projectRepository,
     required this.riskRepository,
     required this.milestoneRepository,
+    this.remoteService,
   }) : super([projectRepository, riskRepository, milestoneRepository]);
 
   final ProjectRepository projectRepository;
   final RiskRepository riskRepository;
   final MilestoneRepository milestoneRepository;
+  final RailwayAnalyticsService? remoteService;
+  LiveSummary? _liveSummary;
+  int? _liveUserId;
 
   AnalyticsPeriod _period = AnalyticsPeriod.month;
   DateTime lastRefreshedAt = DateTime.now();
@@ -124,11 +134,28 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
   void markRefreshed() {
     lastRefreshedAt = DateTime.now();
     invalidate();
+    final userId = _liveUserId;
+    if (userId != null) unawaited(_refreshLiveSummary(userId));
   }
 
   void setPeriod(AnalyticsPeriod period) {
     _period = period;
     markRefreshed();
+  }
+
+  Future<void> loadLiveSummary(int userId) async {
+    _liveUserId = userId;
+    await _refreshLiveSummary(userId);
+  }
+
+  Future<void> _refreshLiveSummary(int userId) async {
+    try {
+      _liveSummary = await remoteService?.fetch(userId);
+      lastRefreshedAt = DateTime.now();
+      invalidate();
+    } on Object {
+      // The derived SQLite calculation below is the offline fallback.
+    }
   }
 
   @override
@@ -140,21 +167,36 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
     final (start, end) = _period.range();
     bool inRange(DateTime d) => !d.isBefore(start) && !d.isAfter(end);
 
-    final milestonesInPeriod = milestones.where((m) => inRange(m.targetDate)).toList();
+    final milestonesInPeriod = milestones
+        .where((m) => inRange(m.targetDate))
+        .toList();
     var projectIdsInPeriod = milestonesInPeriod.map((m) => m.projectId).toSet();
     if (projectIdsInPeriod.isEmpty) {
       projectIdsInPeriod = projects.map((p) => p.id).toSet();
     }
-    final scopedTasks = tasks.where((t) => projectIdsInPeriod.contains(t.projectId)).toList();
-    final scopedProjects = projects.where((p) => projectIdsInPeriod.contains(p.id)).toList();
+    final scopedTasks = tasks
+        .where((t) => projectIdsInPeriod.contains(t.projectId))
+        .toList();
+    final scopedProjects = projects
+        .where((p) => projectIdsInPeriod.contains(p.id))
+        .toList();
     final names = {for (final p in projects) p.id: p.name};
 
-    final totalTasks = scopedTasks.length;
-    final completedTasks = scopedTasks.where((t) => t.isCompleted).length;
-    final efficiency = totalTasks == 0 ? 0.0 : completedTasks / totalTasks * 100;
+    final live = _liveSummary;
+    final totalTasks = live?.totalTasks ?? scopedTasks.length;
+    final completedTasks =
+        live?.completedTasks ?? scopedTasks.where((t) => t.isCompleted).length;
+    final efficiency = totalTasks == 0
+        ? 0.0
+        : completedTasks / totalTasks * 100;
 
     final activeHighRisks = risks
-        .where((r) => projectIdsInPeriod.contains(r.projectId) && r.isActive && r.isHighOrCritical)
+        .where(
+          (r) =>
+              projectIdsInPeriod.contains(r.projectId) &&
+              r.isActive &&
+              r.isHighOrCritical,
+        )
         .toList();
     final byProject = <int, int>{};
     for (final r in activeHighRisks) {
@@ -166,32 +208,45 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
     ]..sort((a, b) => b.activeHighRiskCount.compareTo(a.activeHighRiskCount));
 
     final taskProgress = totalTasks == 0 ? 0.0 : completedTasks / totalTasks;
-    final periodMilestones = milestonesInPeriod.isEmpty ? milestones : milestonesInPeriod;
+    final periodMilestones = milestonesInPeriod.isEmpty
+        ? milestones
+        : milestonesInPeriod;
     final reached = periodMilestones.where((m) => m.isReached).length;
-    final milestoneProgress = periodMilestones.isEmpty ? 0.0 : reached / periodMilestones.length;
+    final milestoneProgress = periodMilestones.isEmpty
+        ? 0.0
+        : reached / periodMilestones.length;
     final globalProgress = (totalTasks == 0 && periodMilestones.isEmpty)
         ? 0.0
         : totalTasks == 0
-            ? milestoneProgress
-            : periodMilestones.isEmpty
-                ? taskProgress
-                : (taskProgress + milestoneProgress) / 2;
+        ? milestoneProgress
+        : periodMilestones.isEmpty
+        ? taskProgress
+        : (taskProgress + milestoneProgress) / 2;
 
     final trend = _efficiencyTrend(periodMilestones, scopedTasks, start, end);
     final delta = trend.length >= 2 ? (trend.last - trend.first) * 100 : 0.0;
 
     final highRiskIds = activeHighRisks.map((r) => r.projectId).toSet();
     final onTrack = scopedProjects
-        .where((p) => p.status == ProjectStatus.inProgress && !highRiskIds.contains(p.id))
+        .where(
+          (p) =>
+              p.status == ProjectStatus.inProgress &&
+              !highRiskIds.contains(p.id),
+        )
         .length;
     final moderate = scopedProjects
-        .where((p) => p.status != ProjectStatus.atRisk && highRiskIds.contains(p.id))
+        .where(
+          (p) => p.status != ProjectStatus.atRisk && highRiskIds.contains(p.id),
+        )
         .length;
 
     // SPI ≈ schedule: milestones reached vs planned in the period (target 1.00).
     final spi = periodMilestones.isEmpty
         ? 0.85 + globalProgress.clamp(0, 1) * 0.2
-        : (0.82 + reached / math.max(periodMilestones.length, 1) * 0.36).clamp(0.75, 1.2);
+        : (0.82 + reached / math.max(periodMilestones.length, 1) * 0.36).clamp(
+            0.75,
+            1.2,
+          );
     // CPI ≈ cost/value: task closing efficiency (target 1.00).
     final cpi = (0.86 + efficiency / 100 * 0.18).clamp(0.8, 1.08);
 
@@ -202,25 +257,34 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
       operativeEfficiency: efficiency,
       efficiencyDeltaPercent: delta,
       efficiencyTrend: trend,
-      activeCriticalRisks: activeHighRisks.length,
-      globalProgress: globalProgress.clamp(0, 1).toDouble(),
+      activeCriticalRisks: live?.highSeverityRisks ?? activeHighRisks.length,
+      globalProgress: live == null
+          ? globalProgress.clamp(0, 1).toDouble()
+          : (live.averageProgress / 100).clamp(0, 1).toDouble(),
       projectsWithHighRisks: alerts,
-      totalProjects: scopedProjects.length,
-      projectsInProgress: scopedProjects.where((p) => p.status == ProjectStatus.inProgress).length,
-      projectsAtRisk: scopedProjects.where((p) => p.status == ProjectStatus.atRisk).length,
-      projectsCompleted: scopedProjects.where((p) => p.status == ProjectStatus.completed).length,
-      projectsOnTrack: onTrack,
+      totalProjects: live?.totalProjects ?? scopedProjects.length,
+      projectsInProgress: scopedProjects
+          .where((p) => p.status == ProjectStatus.inProgress)
+          .length,
+      projectsAtRisk:
+          live?.atRiskProjects ??
+          scopedProjects.where((p) => p.status == ProjectStatus.atRisk).length,
+      projectsCompleted: scopedProjects
+          .where((p) => p.status == ProjectStatus.completed)
+          .length,
+      projectsOnTrack: live?.healthyProjects ?? onTrack,
       projectsModerateExposure: moderate,
       schedulePerformanceIndex: spi.toDouble(),
       costPerformanceIndex: cpi.toDouble(),
-      openTasks: totalTasks - completedTasks,
+      openTasks: live?.pendingTasks ?? totalTasks - completedTasks,
       completedTasks: completedTasks,
       topRiskInsight: alerts.firstOrNull,
       budgetTotalUsd: budgetTotal,
       budgetCommittedPercent: committed,
       budgetSlices: slices,
-      portfolioHealthPercent:
-          scopedProjects.isEmpty ? 0 : (onTrack / scopedProjects.length * 100).toInt(),
+      portfolioHealthPercent: scopedProjects.isEmpty
+          ? 0
+          : (onTrack / scopedProjects.length * 100).toInt(),
       capacityRows: _capacity(scopedProjects, scopedTasks),
     );
   }
@@ -233,13 +297,21 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
     int buckets = 5,
   }) {
     final span = math.max(end.difference(start).inMilliseconds, 1);
-    final taskRatio = tasks.isEmpty ? 0.0 : tasks.where((t) => t.isCompleted).length / tasks.length;
+    final taskRatio = tasks.isEmpty
+        ? 0.0
+        : tasks.where((t) => t.isCompleted).length / tasks.length;
     return [
       for (var i = 0; i < buckets; i++)
         () {
-          final bucketEnd = start.add(Duration(milliseconds: span * (i + 1) ~/ buckets));
+          final bucketEnd = start.add(
+            Duration(milliseconds: span * (i + 1) ~/ buckets),
+          );
           final due = milestones
-              .where((m) => !m.targetDate.isBefore(start) && !m.targetDate.isAfter(bucketEnd))
+              .where(
+                (m) =>
+                    !m.targetDate.isBefore(start) &&
+                    !m.targetDate.isAfter(bucketEnd),
+              )
               .toList();
           return due.isEmpty
               ? taskRatio * ((i + 1) / buckets)
@@ -256,7 +328,10 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
     final planning = count(ProjectStatus.planning);
     final atRisk = count(ProjectStatus.atRisk);
     final done = count(ProjectStatus.completed);
-    final weightSum = math.max(inFlight * 45 + planning * 30 + atRisk * 15 + done * 10, 1);
+    final weightSum = math.max(
+      inFlight * 45 + planning * 30 + atRisk * 15 + done * 10,
+      1,
+    );
     final pDev = inFlight * 45 * 100 ~/ weightSum;
     final pConsult = planning * 30 * 100 ~/ weightSum;
     final pInfra = atRisk * 15 * 100 ~/ weightSum;
@@ -266,14 +341,25 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
       (100 - pCont).clamp(55, 98),
       [
         AnalyticsBudgetSlice('ass_budget_dev', pDev, total * pDev ~/ 100),
-        AnalyticsBudgetSlice('ass_budget_consulting', pConsult, total * pConsult ~/ 100),
+        AnalyticsBudgetSlice(
+          'ass_budget_consulting',
+          pConsult,
+          total * pConsult ~/ 100,
+        ),
         AnalyticsBudgetSlice('ass_budget_infra', pInfra, total * pInfra ~/ 100),
-        AnalyticsBudgetSlice('ass_budget_contingency', pCont, total * pCont ~/ 100),
+        AnalyticsBudgetSlice(
+          'ass_budget_contingency',
+          pCont,
+          total * pCont ~/ 100,
+        ),
       ],
     );
   }
 
-  List<AnalyticsCapacityRow> _capacity(List<Project> projects, List<Task> tasks) {
+  List<AnalyticsCapacityRow> _capacity(
+    List<Project> projects,
+    List<Task> tasks,
+  ) {
     const domains = [
       ('backend', 'ass_capacity_backend'),
       ('api', 'ass_capacity_api'),
@@ -291,10 +377,16 @@ class AnalyticsController extends DerivedController<AnalyticsState> {
             final tags = parseInitiativeDomains(p.description);
             return (tags.isEmpty && key == 'backend') || tags.contains(key);
           }).toList();
-          final open = linked.fold<int>(0, (a, p) => a + (openByProject[p.id] ?? 0));
+          final open = linked.fold<int>(
+            0,
+            (a, p) => a + (openByProject[p.id] ?? 0),
+          );
           final load = linked.isEmpty
               ? 0
-              : (open / math.max(linked.length * 3, 1) * 100).toInt().clamp(0, 100);
+              : (open / math.max(linked.length * 3, 1) * 100).toInt().clamp(
+                  0,
+                  100,
+                );
           return AnalyticsCapacityRow(label, load, load >= 95);
         }(),
     ];

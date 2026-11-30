@@ -1,9 +1,13 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:mdeps_flutter/core/app_settings.dart';
 import 'package:mdeps_flutter/core/application/derived_controller.dart';
 import 'package:mdeps_flutter/gro/application/gro_controllers.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
 import 'package:mdeps_flutter/pm/domain/profile_models.dart';
+import 'package:mdeps_flutter/pm/infrastructure/railway_profile_service.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
 
 @immutable
@@ -52,6 +56,9 @@ class ProfileController extends DerivedController<ProfileState> {
     required this.riskRepository,
     required this.milestoneRepository,
     required this.governancePreferences,
+    required this.appSettings,
+    this.remoteProfileService,
+    this.remoteSettingsService,
   }) : _operational = profileRepository.operationalPrefs,
        super([
          authRepository,
@@ -68,6 +75,9 @@ class ProfileController extends DerivedController<ProfileState> {
   final RiskRepository riskRepository;
   final MilestoneRepository milestoneRepository;
   final GovernancePreferencesStore governancePreferences;
+  final AppSettings appSettings;
+  final RailwayProfileService? remoteProfileService;
+  final RailwayUserSettingsService? remoteSettingsService;
 
   /// Local edits of the preferences (persisted on [saveProfile]).
   ProfileOperationalPrefs _operational;
@@ -166,19 +176,56 @@ class ProfileController extends DerivedController<ProfileState> {
     );
   }
 
-  void setTimezone(String key) =>
-      _edit(_operational.copyWith(timezoneKey: key));
+  Future<void> loadRemote() async {
+    _operational = profileRepository.operationalPrefs;
+    notifyListeners();
+    final user = authRepository.currentUser;
+    if (user == null) return;
+    try {
+      final remoteUser = await remoteProfileService?.fetchProfile(user);
+      if (remoteUser != null) await authRepository.saveUserProfile(remoteUser);
+    } on Object {
+      // The persisted identity remains the offline source of truth.
+    }
+    final userId = int.tryParse(user.id);
+    if (userId == null) return;
+    try {
+      final remote = await remoteSettingsService?.fetch(userId);
+      if (remote != null) {
+        _operational = remote.prefs;
+        await profileRepository.saveOperationalPrefs(_operational);
+        appSettings.setLocale(Locale(remote.language));
+        notifyListeners();
+      }
+    } on Object {
+      // SharedPreferences remains available when Railway cannot be reached.
+    }
+  }
 
-  void setMethodology(ProfileMethodology m) =>
-      _edit(_operational.copyWith(methodology: m));
+  void setTimezone(String key) {
+    _edit(_operational.copyWith(timezoneKey: key));
+    unawaited(_persistAndSync());
+  }
 
-  void setDigest(ProfileDigestFrequency d) =>
-      _edit(_operational.copyWith(digest: d));
+  void setMethodology(ProfileMethodology m) {
+    _edit(_operational.copyWith(methodology: m));
+    unawaited(_persistAndSync());
+  }
+
+  void setDigest(ProfileDigestFrequency d) {
+    _edit(_operational.copyWith(digest: d));
+    unawaited(_persistAndSync());
+  }
 
   /// The theme applies (and persists) immediately, like in the Compose app.
   Future<void> setDarkStudio(bool enabled) async {
     _edit(_operational.copyWith(darkStudioTheme: enabled));
-    await profileRepository.saveOperationalPrefs(_operational);
+    await _persistAndSync();
+  }
+
+  void setLanguage(String language) {
+    appSettings.setLocale(Locale(language));
+    unawaited(_persistAndSync());
   }
 
   void setDraftEmail(String email) {
@@ -189,14 +236,25 @@ class ProfileController extends DerivedController<ProfileState> {
   Future<void> saveProfile() async {
     isSaving = true;
     notifyListeners();
-    await profileRepository.saveOperationalPrefs(_operational);
-    final email = _draftEmail.trim();
-    if (email.isNotEmpty && email != authRepository.currentUser?.email) {
-      await authRepository.updateUserEmail(email);
+    try {
+      await _persistAndSync();
+      final email = _draftEmail.trim();
+      if (email.isNotEmpty && email != authRepository.currentUser?.email) {
+        await authRepository.updateUserEmail(email);
+      }
+      final user = authRepository.currentUser;
+      if (user != null && remoteProfileService != null) {
+        try {
+          final updated = await remoteProfileService!.updateProfile(user);
+          await authRepository.saveUserProfile(updated);
+        } on Object {
+          // Local edits stay persisted and can be retried on the next load.
+        }
+      }
+    } finally {
+      isSaving = false;
+      notifyListeners();
     }
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    isSaving = false;
-    notifyListeners();
   }
 
   Future<void> saveAvatar(String reference) =>
@@ -216,5 +274,20 @@ class ProfileController extends DerivedController<ProfileState> {
   void _edit(ProfileOperationalPrefs prefs) {
     _operational = prefs;
     notifyListeners();
+  }
+
+  Future<void> _persistAndSync() async {
+    await profileRepository.saveOperationalPrefs(_operational);
+    final userId = int.tryParse(authRepository.currentUser?.id ?? '');
+    if (userId == null || remoteSettingsService == null) return;
+    try {
+      await remoteSettingsService!.update(
+        userId: userId,
+        prefs: _operational,
+        language: appSettings.locale.languageCode,
+      );
+    } on Object {
+      // The locally persisted setting is the offline fallback.
+    }
   }
 }

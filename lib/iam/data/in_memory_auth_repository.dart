@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:mdeps_flutter/core/infrastructure/railway_api_client.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,12 +21,11 @@ class AuthException implements Exception {
 /// The filename is retained to avoid a disruptive import-only migration; this
 /// class no longer contains mock authentication behavior.
 class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
-  RemoteAuthRepository({http.Client? client})
-    : _client = client ?? http.Client();
+  RemoteAuthRepository({http.Client? client, RailwayApiClient? apiClient})
+    : _api = apiClient ?? RailwayApiClient(client: client),
+      _ownsApi = apiClient == null;
 
   static const resetCodeLength = 6;
-  static const _baseUrl =
-      'https://mdeps-back-end-production-1d49.up.railway.app';
   static const _roleProjectLeader = 'Project Leader';
   static const _roleEnterpriseOwner = 'Enterprise Owner';
 
@@ -38,7 +38,8 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
   static const profileRoleKey = 'profile_user_role';
   static const profileAvatarUriKey = 'profile_avatar_uri';
 
-  final http.Client _client;
+  final RailwayApiClient _api;
+  final bool _ownsApi;
   Token? _token;
   User? _user;
 
@@ -63,9 +64,24 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
 
   @override
   Future<User> login(Credentials credentials) async {
+    final entered = credentials.username.trim();
+    var username = entered;
+    String? knownEmail;
+    if (entered.contains('@')) {
+      knownEmail = entered;
+      final prefs = await SharedPreferences.getInstance();
+      final savedEmail = prefs.getString(profileEmailKey)?.trim().toLowerCase();
+      final savedUsername = prefs.getString(profileUsernameKey)?.trim();
+      username = savedEmail == entered.toLowerCase() &&
+              savedUsername != null &&
+              savedUsername.isNotEmpty
+          ? savedUsername
+          : entered.split('@').first.trim();
+    }
     return _signIn(
-      username: credentials.username,
+      username: username,
       password: credentials.password,
+      knownEmail: knownEmail,
     );
   }
 
@@ -78,7 +94,7 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
     if (requestedUsername.isEmpty || password.isEmpty) {
       throw const AuthException('Username and password are required.');
     }
-    final response = await _post('/api/v1/authentication/sign-in', {
+    final response = await _post('/authentication/sign-in', {
       'username': requestedUsername,
       'password': password,
     });
@@ -114,7 +130,8 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
       avatarPath: prefs.getString(profileAvatarUriKey),
     );
     await saveUserProfile(user);
-    await saveToken(Token(accessToken: access, refreshToken: access));
+    final refresh = _firstNonBlank([json['refreshToken']]) ?? access;
+    await saveToken(Token(accessToken: access, refreshToken: refresh));
     return user;
   }
 
@@ -132,7 +149,7 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
         '${draft.birthYear.padLeft(4, '0')}-'
         '${draft.birthMonth.padLeft(2, '0')}-${draft.birthDay.padLeft(2, '0')}';
 
-    await _post('/api/v1/authentication/sign-up', {
+    await _post('/authentication/sign-up', {
       'fullName': draft.fullName,
       'username': username,
       'role': role,
@@ -163,18 +180,11 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
   }
 
   Future<http.Response> _post(String path, Map<String, Object?> body) async {
-    final response = await _client.post(
-      Uri.parse('$_baseUrl$path'),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    );
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AuthException(
-        'Authentication failed (HTTP ${response.statusCode}).',
-        statusCode: response.statusCode,
-      );
+    try {
+      return await _api.post(path, body: body, authenticated: false);
+    } on RailwayApiException catch (error) {
+      throw AuthException(error.message, statusCode: error.statusCode);
     }
-    return response;
   }
 
   Map<String, dynamic> _jsonObject(String body) {
@@ -190,6 +200,7 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
   static String? _firstNonBlank(Iterable<Object?> values) {
     for (final value in values) {
       if (value is String && value.trim().isNotEmpty) return value.trim();
+      if (value is num) return '$value';
     }
     return null;
   }
@@ -311,7 +322,7 @@ class RemoteAuthRepository extends ChangeNotifier implements AuthRepository {
 
   @override
   void dispose() {
-    _client.close();
+    if (_ownsApi) _api.dispose();
     super.dispose();
   }
 }

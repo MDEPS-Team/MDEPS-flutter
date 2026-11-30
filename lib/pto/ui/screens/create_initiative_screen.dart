@@ -4,6 +4,8 @@ import 'package:mdeps_flutter/core/l10n/l10n.dart';
 import 'package:mdeps_flutter/core/theme/vx_colors.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_controls.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_widgets.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
+import 'package:mdeps_flutter/gro/presentation/widgets/public_holiday_indicator.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
 import 'package:mdeps_flutter/pto/ui/pto_ui_extensions.dart';
 
@@ -50,6 +52,16 @@ class _CreateInitiativeScreenState extends State<CreateInitiativeScreen> {
   DateTime _gate = DateTime.now().add(const Duration(days: 105));
   Set<_Domain> _domains = {_Domain.api};
   bool _creating = false;
+  bool _checkingGateHoliday = false;
+  PublicHoliday? _gateHoliday;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkGateHoliday(_gate);
+    });
+  }
 
   @override
   void dispose() {
@@ -74,6 +86,12 @@ class _CreateInitiativeScreenState extends State<CreateInitiativeScreen> {
     if (_creating || _name.text.trim().isEmpty) {
       return;
     }
+    final holiday = await AppScope.of(context).gro.publicHolidayOn(_gate);
+    if (!mounted) return;
+    if (holiday != null) {
+      setState(() => _gateHoliday = holiday);
+      return;
+    }
     setState(() => _creating = true);
     final id = await AppScope.of(context).pto.createProject(
           name: _name.text,
@@ -96,6 +114,33 @@ class _CreateInitiativeScreenState extends State<CreateInitiativeScreen> {
     );
     if (picked != null) {
       setState(() => onPicked(picked));
+    }
+  }
+
+  Future<void> _pickGateDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _gate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _gate = picked);
+    await _checkGateHoliday(picked);
+  }
+
+  Future<void> _checkGateHoliday(DateTime date) async {
+    if (!mounted) return;
+    setState(() {
+      _checkingGateHoliday = true;
+      _gateHoliday = null;
+    });
+    final holiday = await AppScope.of(context).gro.publicHolidayOn(date);
+    if (mounted && _gate == date) {
+      setState(() {
+        _gateHoliday = holiday;
+        _checkingGateHoliday = false;
+      });
     }
   }
 
@@ -138,7 +183,7 @@ class _CreateInitiativeScreenState extends State<CreateInitiativeScreen> {
                     text: context.tr('pto_create_provision'),
                     style: VxButtonStyle.blue,
                     height: 48,
-                    enabled: _name.text.trim().isNotEmpty,
+                    enabled: _name.text.trim().isNotEmpty && !_checkingGateHoliday && _gateHoliday == null,
                     loading: _creating,
                     onPressed: _create,
                   ),
@@ -207,8 +252,18 @@ class _CreateInitiativeScreenState extends State<CreateInitiativeScreen> {
               _DateField(
                 label: context.tr('pto_create_gate_date'),
                 value: context.formatMediumDate(_gate),
-                onTap: () => _pickDate(_gate, (d) => _gate = d),
+                onTap: _pickGateDate,
               ),
+              if (_checkingGateHoliday) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              if (_gateHoliday != null) ...[
+                const SizedBox(height: 8),
+                PublicHolidayIndicator(holiday: _gateHoliday!),
+                const SizedBox(height: 4),
+                Text(context.tr('gro_holiday_choose_another_date')),
+              ],
             ],
           ),
           const SizedBox(height: 12),
