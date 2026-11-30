@@ -510,9 +510,7 @@ class GovernanceHubController extends DerivedController<GovernanceHubState>
         ? 0.0
         : items.map((i) => i.progress).reduce((a, b) => a + b) / items.length;
     final overdueGates = policies.gateReviewsEnabled
-        ? milestones
-              .where((m) => !m.isReached && m.targetDate.isBefore(now))
-              .length
+        ? milestones.where((m) => m.isOverdueAt(now)).length
         : 0;
     final violations =
         criticalRisks +
@@ -649,7 +647,7 @@ class GovernanceHubController extends DerivedController<GovernanceHubState>
     await Future<void>.delayed(const Duration(milliseconds: 900));
     final now = DateTime.now();
     final overdue = milestoneRepository.milestones
-        .where((m) => !m.isReached && m.targetDate.isBefore(now))
+        .where((m) => m.isOverdueAt(now))
         .length;
     final critical = riskRepository.risks
         .where((r) => r.isActive && r.isHighOrCritical)

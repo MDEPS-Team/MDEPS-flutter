@@ -46,4 +46,60 @@ void main() {
       },
     );
   });
+  group('Milestone.isOverdueAt', () {
+    final reference = DateTime.utc(2026, 7, 15, 12);
+
+    for (final (label, target, reached, overdue) in [
+      (
+        'an unreached milestone yesterday',
+        DateTime.utc(2026, 7, 14, 23, 59),
+        false,
+        true,
+      ),
+      (
+        'an unreached milestone later today',
+        DateTime.utc(2026, 7, 15, 13),
+        false,
+        false,
+      ),
+      (
+        'an unreached milestone exactly at its deadline',
+        reference,
+        false,
+        false,
+      ),
+      (
+        'an unreached milestone earlier today',
+        DateTime.utc(2026, 7, 15, 11),
+        false,
+        true,
+      ),
+      (
+        'an unreached milestone scheduled for tomorrow',
+        DateTime.utc(2026, 7, 16),
+        false,
+        false,
+      ),
+      (
+        'a reached milestone with a past deadline',
+        DateTime.utc(2026, 7, 1),
+        true,
+        false,
+      ),
+    ]) {
+      test('evaluates $label', () {
+        final milestone = Milestone(
+          id: 1,
+          projectId: 3,
+          title: 'Architecture gate',
+          targetDate: target,
+          isReached: reached,
+        );
+
+        final isOverdue = milestone.isOverdueAt(reference);
+
+        expect(isOverdue, overdue);
+      });
+    }
+  });
 }

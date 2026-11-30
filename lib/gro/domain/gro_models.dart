@@ -62,6 +62,10 @@ class Milestone {
   final DateTime targetDate;
   final bool isReached;
 
+  /// Whether this unreached milestone's target precedes [reference].
+  bool isOverdueAt(DateTime reference) =>
+      !isReached && targetDate.isBefore(reference);
+
   Milestone copyWith({int? id, bool? isReached, DateTime? targetDate}) {
     return Milestone(
       id: id ?? this.id,
