@@ -92,3 +92,29 @@ Una descarga puede sobrescribir ediciones locales; un borrado cuyo DELETE falló
 Los tokens están en SharedPreferences y restaurar la sesión no valida su vigencia con el servidor. La biometría desbloquea el perfil local; no renueva credenciales remotas.
 
 La recuperación de contraseña es un flujo de UI con validaciones locales de correo, formato de código y política de contraseña. El repositorio no envía correos, no verifica un código con Railway ni cambia la contraseña remota.
+
+## Flutter Web y soporte condicional por plataforma
+
+### Estado actual
+
+No existe `database_initializer.dart`. La inicialización vive en `lib/main.dart`: importa `dart:io`, evalúa `Platform.isWindows`, `Platform.isLinux` y `Platform.isMacOS`, ejecuta `sqfliteFfiInit()` y asigna `databaseFactoryFfi`. Android usa el plugin nativo de `sqflite`.
+
+Ese acceso a `Platform` no está protegido por `kIsWeb`. Los repositorios PTO/GRO crean directorios con `dart:io`; avatar, evidencia y exportación de proyectos también acceden a archivos nativos. Tener `web/` no significa que estos flujos funcionen en navegador.
+
+El uso actual de `kIsWeb` en `password_recovery_screen.dart` se limita a una decisión de UI; no inicializa una base Web ni adapta los demás módulos.
+
+### Papel de database_initializer.dart y kIsWeb en una adaptación futura
+
+Para habilitar Web se necesitaría extraer la inicialización a una fachada como `lib/core/infrastructure/database_initializer.dart` y seleccionar implementaciones mediante imports o exports condicionales. Esa ruta es una propuesta, no un archivo ya entregado.
+
+```text
+main -> initializeDatabase() [fachada propuesta]
+           -> implementación IO: sqflite nativo o FFI de escritorio
+           -> implementación Web: persistencia compatible con navegador
+```
+
+`kIsWeb`, de `package:flutter/foundation.dart`, permite evitar `Platform.*` en Web, ocultar biometría no soportada o presentar alternativas de exportación. No convierte `File`, FFI ni plugins nativos en APIs compatibles; las dependencias y accesos nativos también requieren separación condicional.
+
+Antes de anunciar soporte Web, se debe implementar almacenamiento para navegador, adaptar archivos/avatares/evidencias/exportación, revisar plugins y comprobar CORS para Railway y Nager.Date desde el origen de Hosting. Esta documentación no incorpora esas implementaciones.
+
+Referencia: [Flutter Web FAQ: dart:io, Platform e imports condicionales](https://docs.flutter.dev/platform-integration/web/faq).
