@@ -5,9 +5,11 @@ import 'package:mdeps_flutter/core/theme/vx_colors.dart';
 import 'package:mdeps_flutter/core/ui/shell_navigator.dart';
 import 'package:mdeps_flutter/core/ui/widgets/ui_message_listener.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_widgets.dart';
+import 'package:mdeps_flutter/pto/application/pto_controllers.dart';
 import 'package:mdeps_flutter/pto/domain/pto_models.dart';
 import 'package:mdeps_flutter/pto/ui/pto_ui_extensions.dart';
 import 'package:mdeps_flutter/pto/ui/widgets/evidence_camera.dart';
+import 'package:mdeps_flutter/pto/ui/widgets/kanban_create_task.dart';
 import 'package:mdeps_flutter/pto/ui/widgets/project_report_sheet.dart';
 
 /// Project hub: summary, attention chips, task list with evidence capture
@@ -42,16 +44,14 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     }
   }
 
-  Future<void> _showQuickActions(List<Task> tasks) async {
+  Future<void> _showQuickActions() async {
     final services = AppScope.of(context);
+    var createTask = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => _QuickActionsSheet(
-        onAddTask: () => services.pto.addTask(
-          widget.projectId,
-          context.tr('pto_new_task_title', [tasks.length + 1]),
-        ),
+        onAddTask: () => createTask = true,
         onAddRisk: (title, description) => services.gro.addCustomRisk(widget.projectId, title, description),
         onAddMilestone: (title) => services.gro.addCustomMilestone(
           widget.projectId,
@@ -60,6 +60,18 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
         ),
       ),
     );
+    if (createTask && mounted) {
+      final draft = await showModalBottomSheet<TaskDraft>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => CreateTaskSheet(
+          projects: services.pto.state.projects,
+          preselectedProjectId: widget.projectId,
+          defaultAssignee: services.iam.user?.name,
+        ),
+      );
+      if (draft != null) await services.kanban.createTask(draft);
+    }
   }
 
   @override
@@ -120,7 +132,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
               tooltip: context.tr('pto_a11y_add_task'),
               backgroundColor: Vx.blue,
               foregroundColor: Colors.white,
-              onPressed: () => _showQuickActions(tasks),
+              onPressed: _showQuickActions,
               child: const Icon(Icons.add),
             ),
             body: ListView(

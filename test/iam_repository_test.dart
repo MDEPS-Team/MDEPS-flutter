@@ -19,6 +19,7 @@ void main() {
     final repository = RemoteAuthRepository(
       client: MockClient((request) async {
         sent = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(request.url.path, '/api/v1/authentication/sign-in');
         return http.Response(
           jsonEncode({
             'token': 'preferred-token',
@@ -45,11 +46,82 @@ void main() {
     repository.dispose();
   });
 
+  test(
+    'sign-in translates the email field to the registered username',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'profile_user_username': 'fioreallapasco',
+        'profile_user_email': 'fioreallapasco@gmail.com',
+      });
+      late Map<String, dynamic> sent;
+      final repository = RemoteAuthRepository(
+        client: MockClient((request) async {
+          sent = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'token': 'token',
+              'username': 'fioreallapasco',
+              'id': 27,
+            }),
+            200,
+          );
+        }),
+      );
+
+      final user = await repository.login(
+        const Credentials(
+          username: 'fioreallapasco@gmail.com',
+          password: 'Secret#2026',
+        ),
+      );
+
+      expect(sent['username'], 'fioreallapasco');
+      expect(sent['password'], 'Secret#2026');
+      expect(user.email, 'fioreallapasco@gmail.com');
+      repository.dispose();
+    },
+  );
+
+  test(
+    'sign-in derives the username from email on a device without a profile',
+    () async {
+      late String sentUsername;
+      final repository = RemoteAuthRepository(
+        client: MockClient((request) async {
+          sentUsername =
+              (jsonDecode(request.body) as Map<String, dynamic>)['username']
+                  as String;
+          return http.Response(
+            jsonEncode({'token': 'token', 'username': sentUsername, 'id': 28}),
+            200,
+          );
+        }),
+      );
+
+      await repository.login(
+        const Credentials(
+          username: 'usuario.antiguo@empresa.pe',
+          password: 'Secret#2026',
+        ),
+      );
+
+      expect(sentUsername, 'usuario.antiguo');
+      repository.dispose();
+    },
+  );
+
   test('sign-up sends the exact DTO and automatically signs in', () async {
     final requests = <http.Request>[];
     final repository = RemoteAuthRepository(
       client: MockClient((request) async {
         requests.add(request);
+        expect(
+          request.url.path,
+          anyOf(
+            '/api/v1/authentication/sign-up',
+            '/api/v1/authentication/sign-in',
+          ),
+        );
         if (request.url.path.endsWith('sign-up')) return http.Response('', 204);
         return http.Response(
           jsonEncode({'accessToken': 'registered-token', 'username': 'ana'}),
@@ -72,6 +144,8 @@ void main() {
     await repository.register(draft);
 
     expect(requests, hasLength(2));
+    expect(requests.first.url.path, '/api/v1/authentication/sign-up');
+    expect(requests.last.url.path, '/api/v1/authentication/sign-in');
     expect(jsonDecode(requests.first.body), {
       'fullName': 'Ana Rivas',
       'username': 'ana',
@@ -87,6 +161,52 @@ void main() {
     });
     repository.dispose();
   });
+
+  test(
+    'sign-up exposes a duplicate account response instead of hiding it',
+    () async {
+      final repository = RemoteAuthRepository(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'title': 'The username or email is already taken.',
+              'status': 409,
+            }),
+            409,
+          ),
+        ),
+      );
+      final controller = RegistrationController(repository);
+      controller.update(
+        (_) => const RegistrationDraft(
+          firstName: 'Ana',
+          lastName: 'Rivas',
+          birthDay: '7',
+          birthMonth: '3',
+          birthYear: '1992',
+          email: 'ana@example.com',
+          phone: '999999999',
+          password: 'Secret#2026',
+          confirmPassword: 'Secret#2026',
+          acceptedTerms: true,
+          position: 'PM',
+          specialty: 'Technology',
+          experience: ExperienceRange.y4to7,
+          role: PmoRole.enterpriseOwner,
+        ),
+      );
+
+      controller.next();
+      controller.next();
+      controller.next();
+      controller.next();
+      await pumpEventQueue();
+
+      expect(controller.submitErrorKey, 'reg_error_account_exists');
+      controller.dispose();
+      repository.dispose();
+    },
+  );
 
   test('logout removes only tokens and preserves profile', () async {
     SharedPreferences.setMockInitialValues({

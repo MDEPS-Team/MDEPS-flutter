@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
+import 'package:mdeps_flutter/gro/infrastructure/railway_risk_service.dart';
+import 'package:mdeps_flutter/pto/domain/pto_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -25,7 +27,7 @@ class GroDatabase {
     _database = await _factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         singleInstance: !inMemory,
         onCreate: (db, version) async {
           await db.execute('''
@@ -36,6 +38,7 @@ class GroDatabase {
               description TEXT NOT NULL,
               severity TEXT NOT NULL,
               status TEXT NOT NULL
+              ,remote_id INTEGER UNIQUE
             )
           ''');
           await db.execute('''
@@ -47,6 +50,14 @@ class GroDatabase {
               is_reached INTEGER NOT NULL
             )
           ''');
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute('ALTER TABLE risks ADD COLUMN remote_id INTEGER');
+            await db.execute(
+              'CREATE UNIQUE INDEX IF NOT EXISTS idx_risks_remote_id ON risks(remote_id)',
+            );
+          }
         },
       ),
     );
@@ -160,16 +171,57 @@ class GroDatabase {
 }
 
 class SqliteRiskRepository extends ChangeNotifier implements RiskRepository {
-  SqliteRiskRepository(this._database, {this.seed = true});
+  SqliteRiskRepository(
+    this._database, {
+    this.seed = true,
+    this.remote,
+    this.projectRepository,
+  });
 
   final GroDatabase _database;
   final bool seed;
+  final RailwayRiskService? remote;
+  final ProjectRepository? projectRepository;
   Database? _db;
   List<Risk> _risks = const [];
 
   Future<void> initializeForUser(String userId) async {
     _db = await _database.openForUser(userId, seed: seed);
     await _reload();
+    await syncFromRemote();
+  }
+
+  Future<void> syncFromRemote() async {
+    final service = remote;
+    final projects = projectRepository?.projects ?? const <Project>[];
+    if (service == null || projects.isEmpty) return;
+    try {
+      for (final project in projects) {
+        final records = await service.fetch(project.name, project.id);
+        for (final item in records) {
+          final existing = await _ready.query(
+            'risks',
+            where: 'remote_id = ?',
+            whereArgs: [item.remoteId],
+            limit: 1,
+          );
+          final row = {..._riskToRow(item.risk), 'remote_id': item.remoteId};
+          if (existing.isEmpty) {
+            await _ready.insert('risks', row);
+          } else {
+            await _ready.update(
+              'risks',
+              row,
+              where: 'id = ?',
+              whereArgs: [existing.first['id']],
+            );
+          }
+        }
+      }
+      await _reload();
+    } on Object {
+      // Existing SQLite data is the offline fallback.
+    }
   }
 
   Database get _ready =>
@@ -193,6 +245,20 @@ class SqliteRiskRepository extends ChangeNotifier implements RiskRepository {
   @override
   Future<int> insertRisk(Risk risk) async {
     final id = await _ready.insert('risks', _riskToRow(risk));
+    final segment = _projectName(risk.projectId);
+    if (remote != null && segment != null) {
+      try {
+        final remoteId = await remote!.create(risk, segment);
+        await _ready.update(
+          'risks',
+          {'remote_id': remoteId},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      } on Object {
+        // Keep the local risk while offline.
+      }
+    }
     await _reload();
     return id;
   }
@@ -205,23 +271,82 @@ class SqliteRiskRepository extends ChangeNotifier implements RiskRepository {
       where: 'id = ?',
       whereArgs: [risk.id],
     );
+    final remoteId = await _remoteId(risk.id);
+    final segment = _projectName(risk.projectId);
+    if (remote != null && segment != null) {
+      try {
+        if (remoteId == null) {
+          final created = await remote!.create(risk, segment);
+          await _ready.update(
+            'risks',
+            {'remote_id': created},
+            where: 'id = ?',
+            whereArgs: [risk.id],
+          );
+        } else {
+          await remote!.update(remoteId, risk, segment);
+        }
+      } on Object {
+        // Keep the local update while offline.
+      }
+    }
     await _reload();
   }
 
   @override
   Future<void> deleteRisk(int riskId) async {
+    final remoteId = await _remoteId(riskId);
+    if (remoteId != null && remote != null) {
+      try {
+        await remote!.delete(remoteId);
+      } on Object {
+        // Local deletion remains usable offline.
+      }
+    }
     await _ready.delete('risks', where: 'id = ?', whereArgs: [riskId]);
     await _reload();
   }
 
   @override
   Future<void> deleteRisksForProject(int projectId) async {
+    final rows = await _ready.query(
+      'risks',
+      columns: ['remote_id'],
+      where: 'project_id = ?',
+      whereArgs: [projectId],
+    );
+    for (final row in rows) {
+      final remoteId = row['remote_id'] as int?;
+      if (remoteId != null && remote != null) {
+        try {
+          await remote!.delete(remoteId);
+        } on Object {
+          // Continue removing the local project aggregate.
+        }
+      }
+    }
     await _ready.delete(
       'risks',
       where: 'project_id = ?',
       whereArgs: [projectId],
     );
     await _reload();
+  }
+
+  String? _projectName(int projectId) => projectRepository?.projects
+      .where((project) => project.id == projectId)
+      .map((project) => project.name)
+      .firstOrNull;
+
+  Future<int?> _remoteId(int localId) async {
+    final rows = await _ready.query(
+      'risks',
+      columns: ['remote_id'],
+      where: 'id = ?',
+      whereArgs: [localId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['remote_id'] as int?;
   }
 }
 

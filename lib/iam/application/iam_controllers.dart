@@ -136,6 +136,7 @@ class RegistrationController extends ChangeNotifier {
   Map<RegistrationField, String> errors = const {};
   bool isSubmitting = false;
   String? submitErrorKey;
+  String? submitErrorMessage;
   User? registeredUser;
 
   void update(RegistrationDraft Function(RegistrationDraft) transform) {
@@ -188,6 +189,7 @@ class RegistrationController extends ChangeNotifier {
 
   void clearSubmitError() {
     submitErrorKey = null;
+    submitErrorMessage = null;
     notifyListeners();
   }
 
@@ -203,13 +205,30 @@ class RegistrationController extends ChangeNotifier {
     }
     isSubmitting = true;
     submitErrorKey = null;
+    submitErrorMessage = null;
     notifyListeners();
     try {
       final user = await _repository.register(draft);
       registeredUser = user;
       step = RegistrationStep.done;
-    } on Object {
+    } on AuthException catch (error) {
+      final status = error.statusCode;
+      submitErrorKey = status == 400
+          ? 'reg_error_invalid_signup'
+          : status == 409
+          ? 'reg_error_account_exists'
+          : status == null
+          ? 'reg_error_connection'
+          : status >= 500
+          ? 'reg_error_server_unavailable'
+          : 'reg_error_submit';
+      if (status != null && status != 409) {
+        submitErrorMessage = error.message;
+      }
+    } on Object catch (error, stackTrace) {
       submitErrorKey = 'reg_error_submit';
+      submitErrorMessage = 'Registration failed locally (${error.runtimeType}).';
+      debugPrint('Registration failed: $error\n$stackTrace');
     }
     isSubmitting = false;
     notifyListeners();

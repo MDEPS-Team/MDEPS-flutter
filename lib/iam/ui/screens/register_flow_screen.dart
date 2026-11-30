@@ -46,7 +46,7 @@ class _RegisterFlowScreenState extends State<RegisterFlowScreen> {
   void _onChanged() {
     final key = _vm.submitErrorKey;
     if (key != null && mounted) {
-      showVxSnack(context, context.tr(key));
+      showVxSnack(context, _vm.submitErrorMessage ?? context.tr(key));
       _vm.clearSubmitError();
     }
   }
