@@ -8,6 +8,7 @@ import 'package:mdeps_flutter/core/ui/widgets/vx_controls.dart';
 import 'package:mdeps_flutter/core/ui/widgets/vx_widgets.dart';
 import 'package:mdeps_flutter/iam/application/iam_controllers.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
+import 'package:mdeps_flutter/iam/ui/screens/terms_screen.dart';
 import 'package:mdeps_flutter/iam/ui/widgets/auth_components.dart';
 
 /// Corporate registration wizard: personal → contact → profession → role → done.
@@ -508,6 +509,13 @@ class _ContactStep extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+            TextButton(
+              onPressed: () => openTerms(context),
+              child: Text(
+                termsLinkLabel(context),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Vx.blue),
               ),
             ),
             _ErrorLine(_error(context, vm, RegistrationField.terms)),
