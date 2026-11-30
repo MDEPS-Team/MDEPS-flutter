@@ -40,3 +40,67 @@ Comprueba inicio, login, navegación, persistencia, evidencia y biometría con e
 Antes de publicar, define identificador y firma definitivos según el proceso del equipo; mantén keystores y contraseñas fuera del repositorio. Esta guía no genera claves ni publica una app.
 
 Referencia: [guía oficial de release Android de Flutter](https://docs.flutter.dev/deployment/android).
+
+## Web: Firebase Hosting
+
+### Condiciones previas
+
+Existen archivos en `web/`, pero no `firebase.json`, `.firebaserc` ni `database_initializer.dart`. El arranque usa `Platform.*` sin protección Web y hay rutas de SQLite/archivos nativos. Primero se debe completar y comprobar la adaptación descrita en [arquitectura](ARCHITECTURE.md#flutter-web-y-soporte-condicional-por-plataforma).
+
+Los pasos siguientes describen el procedimiento una vez que la app funcione en navegador; no certifican que el estado actual esté listo. Firebase sirve archivos Web y la API continúa en Railway.
+
+### Build y prueba local
+
+```powershell
+flutter pub get
+flutter build web --release
+```
+
+La salida está en `build/web/`. Comprobar que el comando termine correctamente y la app funcione bajo HTTP. Un build exitoso no detecta necesariamente accesos a `Platform` que fallan en ejecución. Probar login, perfil, persistencia y las funciones que usaban archivos o biometría.
+
+### Configuración inicial
+
+Con Node.js/npm, una cuenta autorizada y el proyecto Firebase de destino definido:
+
+```powershell
+npm install -g firebase-tools
+firebase login
+firebase init hosting
+```
+
+Seleccionar el proyecto correcto, indicar `build/web` como directorio público, habilitar reescritura SPA hacia `index.html` y rechazar la sustitución del `index.html` generado. No activar despliegue automático por GitHub para este flujo manual.
+
+El asistente crea `firebase.json` y `.firebaserc`. Ejemplo mínimo de Hosting para revisar antes de publicar:
+
+```json
+{
+  "hosting": {
+    "public": "build/web",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  }
+}
+```
+
+Estos archivos de configuración se versionan cuando se implemente Hosting. `build/web/` es salida generada y permanece fuera de Git. Comprueba el proyecto activo con `firebase use` antes de publicar.
+
+### Verificación y despliegue
+
+Primero probar la salida con el emulador local:
+
+```powershell
+firebase emulators:start --only hosting
+```
+
+Abrir la URL local indicada, probar navegación y recarga, inspeccionar consola y red, y detener con `Ctrl+C`. El origen local y el dominio final pueden requerir permisos CORS distintos en Railway; verificar también el origen de producción.
+
+Cuando build, QA y destino estén confirmados, publicar con:
+
+```powershell
+flutter build web --release
+firebase deploy --only hosting
+```
+
+Si falla el build, detenerse sin publicar una salida anterior. Abrir la URL devuelta por Firebase y repetir login, recarga de rutas y APIs. Registrar commit y resultado. No se ha ejecutado ningún deploy como parte de esta documentación.
+
+Referencia: [inicio rápido oficial de Firebase Hosting](https://firebase.google.com/docs/hosting/quickstart).
