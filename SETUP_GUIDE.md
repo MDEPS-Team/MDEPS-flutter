@@ -250,3 +250,36 @@ Las preferencias también usan `GET /user-settings?userId=...` y `PUT /user-sett
 El cliente envía JSON y añade `Authorization: Bearer <access_token>` desde SharedPreferences cuando existe un token. Las llamadas de autenticación desactivan ese encabezado. El transporte establece un timeout de 20 segundos al enviar la solicitud y convierte respuestas fuera de 2xx en `RailwayApiException`.
 
 Para diagnosticar errores, identifica ruta, método y estado HTTP sin registrar contraseñas o tokens. Si Railway falla, los datos guardados dependen del flujo local correspondiente; un Sign In nuevo sigue requiriendo el servidor.
+
+## 7. Feriados públicos de Nager.Date
+
+`lib/gro/infrastructure/public_holiday_external_service.dart` implementa `PublicHolidayCatalog` mediante HTTP público sin API key. La consulta predeterminada es:
+
+```text
+GET https://date.nager.at/api/v3/PublicHolidays/2026/PE
+```
+
+El método acepta `year` y `countryCode`; normaliza el país con `trim().toUpperCase()`. El JSON debe ser una lista con `date`, `localName` y `name` válidos. La comparación usa año, mes y día, sin depender de la hora.
+
+### Caché y fallos de red
+
+1. Busca el catálogo en memoria. Si existe, devuelve esa lista sin HTTP.
+2. En una consulta nueva intenta descargarlo con timeout de 10 segundos.
+3. Ante 2xx y contenido válido, guarda el catálogo en memoria y el JSON en SharedPreferences, con clave `gro_public_holidays_2026_PE` para los valores predeterminados.
+4. Ante timeout, fallo de red, respuesta no exitosa o JSON inválido, intenta leer el JSON persistido.
+5. Sin caché utilizable devuelve una lista vacía; la UI no distingue entre calendario vacío y consulta fallida.
+
+No hay TTL ni actualización periódica. El controlador GRO reutiliza la carga durante su vida y llama al catálogo con los valores predeterminados 2026/PE: seleccionar otro año no cambia automáticamente la consulta.
+
+### Comprobación
+
+- Con red, abre Governance y los hitos. Una fecha como `2026-12-25` debe identificarse como Navidad.
+- Cierra completamente la app, desconecta la red y vuelve a entrar con el perfil local. Repite para comprobar SharedPreferences; desconectar sin reiniciar solo comprueba memoria.
+- Sin datos previos ni red, la lista será vacía. Eso no confirma que una fecha esté libre de feriados.
+- Los hitos existentes muestran un indicador. Crear una iniciativa con gate feriado o guardar un nuevo hito en feriado queda bloqueado cuando el catálogo permite detectarlo.
+
+Prueba aislada con respuestas HTTP simuladas:
+
+```powershell
+flutter test test/public_holiday_test.dart
+```
