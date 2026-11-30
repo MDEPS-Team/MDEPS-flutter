@@ -35,7 +35,7 @@ Corrige los errores obligatorios mostrados por `flutter doctor` para la platafor
 - Android Studio con Android SDK, Platform Tools y Command-line Tools.
 - JDK 17. El proyecto compila código Android con Java/JVM 17.
 - Un emulador configurado o un dispositivo físico con depuración USB.
-- NDK `28.2.13676358` cuando Gradle lo solicite.
+- NDK requerido por `flutter.ndkVersion`. La versión `28.2.13676358` se conserva como referencia de instalación más abajo; confirma la versión solicitada por tu SDK y Gradle.
 
 ### Descargar la rama `main`
 
@@ -203,7 +203,7 @@ Los permisos Android declarados por el proyecto son `INTERNET`, `CAMERA` y `USE_
 
 No se necesita un archivo `.env`, claves privadas ni iniciar servidores locales. La aplicación ya apunta a:
 
-- Backend IAM en Railway: `https://mdeps-back-end-production-1d49.up.railway.app`
+- Backend de servicios en Railway: `https://mdeps-back-end-production-1d49.up.railway.app`
 - API pública de feriados Nager.Date: `https://date.nager.at/api/v3/PublicHolidays/2026/PE`
 
 Nager.Date no requiere API key. Los feriados se guardan en caché local para que Governance pueda seguir funcionando si la consulta remota falla.
@@ -225,3 +225,28 @@ flutter test
 ```
 
 Si Sign-In, Sign-Up o los feriados no cargan, comprueba primero la conexión a Internet y que una red corporativa, proxy o firewall no esté bloqueando Railway o `date.nager.at`.
+
+## 6. API de producción en Railway
+
+La base utilizada por `lib/core/infrastructure/railway_api_client.dart` es:
+
+```text
+https://mdeps-back-end-production-1d49.up.railway.app/api/v1
+```
+
+Las rutas se agregan a esa base. La tabla documenta operaciones consumidas por Flutter; no es un inventario completo del backend ni una comprobación de disponibilidad de producción.
+
+| Recurso | Operaciones utilizadas | Consumidor dentro de `lib/` |
+| --- | --- | --- |
+| `/authentication` | `POST /authentication/sign-in`, `POST /authentication/sign-up` | `iam/data/in_memory_auth_repository.dart` |
+| `/profiles` | `GET /profiles/user/{userId}`; ante 404 y con correo disponible, `GET /profiles?email=...`; `PATCH /profiles/{profileId}` | `pm/infrastructure/railway_profile_service.dart` |
+| `/projects` | `GET /projects?userId=...`, `POST /projects`, `PUT /projects/{id}`, `DELETE /projects/{id}` | `pto/infrastructure/railway_pto_service.dart` |
+| `/collaboration-tasks` | `GET /collaboration-tasks` con filtro opcional `project`, `POST /collaboration-tasks`, `PUT /collaboration-tasks/{id}`, `DELETE /collaboration-tasks/{id}` | `pto/infrastructure/railway_pto_service.dart` |
+| `/risks` | `GET /risks?segment=...`, `POST /risks`, `PUT /risks/{id}`, `DELETE /risks/{id}` | `gro/infrastructure/railway_risk_service.dart` |
+| `/analytics` | `GET /analytics/live-summary?userId=...` | `ass/infrastructure/railway_analytics_service.dart` |
+
+Las preferencias también usan `GET /user-settings?userId=...` y `PUT /user-settings` con `userId` en el body mediante el adaptador de PM. La recuperación de contraseña solo valida datos localmente: no consume endpoints de recuperación ni cambia una contraseña en Railway.
+
+El cliente envía JSON y añade `Authorization: Bearer <access_token>` desde SharedPreferences cuando existe un token. Las llamadas de autenticación desactivan ese encabezado. El transporte establece un timeout de 20 segundos al enviar la solicitud y convierte respuestas fuera de 2xx en `RailwayApiException`.
+
+Para diagnosticar errores, identifica ruta, método y estado HTTP sin registrar contraseñas o tokens. Si Railway falla, los datos guardados dependen del flujo local correspondiente; un Sign In nuevo sigue requiriendo el servidor.
