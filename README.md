@@ -38,3 +38,24 @@ flutter test
 ```
 
 La suite cubre IAM, repositorios SQLite, transporte HTTP simulado, feriados y widgets. No demuestra disponibilidad del backend de producción ni sustituye las pruebas manuales en dispositivos.
+
+## Requisitos de Flutter y Dart
+
+| Herramienta | Restricción del repositorio |
+| --- | --- |
+| Dart | `>=3.13.5 <4.0.0`, declarado como `^3.13.5` en `pubspec.yaml`. |
+| Flutter | `>=3.47.0` según las dependencias resueltas en `pubspec.lock`; además debe incluir un Dart compatible con la fila anterior. |
+| Entorno de referencia | La guía existente indica Flutter `3.47.7 stable`; no hay versión fijada mediante FVM. |
+| Android | JDK 17, Android SDK y el NDK requerido por `flutter.ndkVersion`. |
+| Windows | Visual Studio con Desktop development with C++ y Modo para desarrolladores. |
+
+`pubspec.yaml` fija Dart, pero no declara `environment.flutter`. El límite de Flutter de `pubspec.lock` corresponde al conjunto de paquetes resuelto y no certifica que cualquier Flutter desde esa versión incluya el Dart requerido. Comprueba ambos SDK:
+
+```powershell
+flutter --version
+dart --version
+flutter doctor -v
+flutter pub get
+```
+
+Si Pub rechaza el SDK, selecciona una distribución de Flutter que satisfaga ambas restricciones; no reduzcas el mínimo de Dart para omitir el error.
