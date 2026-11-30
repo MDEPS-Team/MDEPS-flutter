@@ -1,7 +1,9 @@
-class Credentials {
-  const Credentials({required this.email, required this.password});
+import 'package:flutter/foundation.dart';
 
-  final String email;
+class Credentials {
+  const Credentials({required this.username, required this.password});
+
+  final String username;
   final String password;
 }
 
@@ -15,6 +17,7 @@ class Token {
 class User {
   const User({
     required this.id,
+    required this.username,
     required this.email,
     required this.name,
     required this.role,
@@ -22,13 +25,18 @@ class User {
   });
 
   final String id;
+  final String username;
   final String email;
   final String name;
   final String role;
   final String? avatarPath;
 
   String get initials {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (parts.isEmpty) {
       return '?';
     }
@@ -38,9 +46,16 @@ class User {
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 
-  User copyWith({String? email, String? name, String? role, String? avatarPath}) {
+  User copyWith({
+    String? username,
+    String? email,
+    String? name,
+    String? role,
+    String? avatarPath,
+  }) {
     return User(
       id: id,
+      username: username ?? this.username,
       email: email ?? this.email,
       name: name ?? this.name,
       role: role ?? this.role,
@@ -142,7 +157,10 @@ abstract final class PasswordPolicy {
     var score = 0;
     if (password.length >= minLength) score++;
     if (password.length >= 12) score++;
-    if (password.contains(RegExp('[A-Z]')) && password.contains(RegExp('[a-z]'))) score++;
+    if (password.contains(RegExp('[A-Z]')) &&
+        password.contains(RegExp('[a-z]'))) {
+      score++;
+    }
     if (password.contains(RegExp(r'\d'))) score++;
     if (password.contains(RegExp(r'[^A-Za-z0-9]'))) score++;
     if (password.length < minLength || score <= 2) {
@@ -152,17 +170,22 @@ abstract final class PasswordPolicy {
   }
 
   static bool isAcceptable(String password) =>
-      password.length >= minLength && strength(password) != PasswordStrength.weak;
+      password.length >= minLength &&
+      strength(password) != PasswordStrength.weak;
 }
 
 abstract final class EmailPolicy {
-  static final _regex = RegExp(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$');
+  static final _regex = RegExp(
+    r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$',
+  );
 
   static bool isValid(String email) => _regex.hasMatch(email.trim());
 }
 
-/// Port to the identity provider (mock implementation in `iam/data`).
-abstract class AuthRepository {
+/// Port to the identity provider and local session persistence.
+abstract class AuthRepository implements Listenable {
+  Future<bool> restoreSession();
+
   Future<User> login(Credentials credentials);
 
   Future<User> register(RegistrationDraft draft);

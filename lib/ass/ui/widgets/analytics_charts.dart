@@ -1,8 +1,8 @@
-import 'dart:math' as math;
-
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
-/// Efficiency trend: horizontal grid, filled area, line and point markers.
+/// Efficiency trend rendered by fl_chart while preserving the existing card
+/// dimensions and color tokens.
 class PortfolioTrendChart extends StatelessWidget {
   const PortfolioTrendChart({
     super.key,
@@ -18,77 +18,50 @@ class PortfolioTrendChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final series = points.isEmpty ? const [0.0, 0.2, 0.35, 0.5, 0.55] : points;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
+    final spots = [
+      for (var index = 0; index < series.length; index++)
+        FlSpot(index.toDouble(), series[index].clamp(0.0, 1.0)),
+    ];
+    return LineChart(
+      LineChartData(
+        minX: 0,
+        maxX: (series.length - 1).clamp(1, series.length).toDouble(),
+        minY: 0,
+        maxY: 1,
+        lineTouchData: const LineTouchData(enabled: false),
+        titlesData: const FlTitlesData(show: false),
+        borderData: FlBorderData(show: false),
+        gridData: FlGridData(
+          drawVerticalLine: false,
+          horizontalInterval: 0.25,
+          getDrawingHorizontalLine: (_) =>
+              FlLine(color: gridColor, strokeWidth: 1),
+        ),
+        lineBarsData: [
+          LineChartBarData(
+            spots: spots,
+            isCurved: false,
+            color: color,
+            barWidth: 3,
+            dotData: FlDotData(
+              show: true,
+              getDotPainter: (_, _, _, _) =>
+                  FlDotCirclePainter(radius: 4, color: color, strokeWidth: 0),
+            ),
+            belowBarData: BarAreaData(
+              show: true,
+              color: color.withValues(alpha: 0.12),
+            ),
+          ),
+        ],
+      ),
       duration: const Duration(milliseconds: 900),
       curve: Curves.easeOutCubic,
-      builder: (context, t, _) => CustomPaint(
-        painter: _TrendPainter(series, color, gridColor, t),
-        size: Size.infinite,
-      ),
     );
   }
 }
 
-class _TrendPainter extends CustomPainter {
-  _TrendPainter(this.series, this.color, this.gridColor, this.t);
-
-  final List<double> series;
-  final Color color;
-  final Color gridColor;
-  final double t;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = gridColor
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final y = size.height * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-    final line = Path();
-    final area = Path();
-    final dots = <Offset>[];
-    final n = math.max(series.length - 1, 1);
-    for (var i = 0; i < series.length; i++) {
-      final x = size.width * i / n;
-      final y = size.height * (1 - (series[i].clamp(0.0, 1.0) * t));
-      dots.add(Offset(x, y));
-      if (i == 0) {
-        line.moveTo(x, y);
-        area
-          ..moveTo(x, size.height)
-          ..lineTo(x, y);
-      } else {
-        line.lineTo(x, y);
-        area.lineTo(x, y);
-      }
-    }
-    area
-      ..lineTo(size.width, size.height)
-      ..close();
-    canvas
-      ..drawPath(area, Paint()..color = color.withValues(alpha: 0.12))
-      ..drawPath(
-        line,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..strokeJoin = StrokeJoin.round,
-      );
-    for (final d in dots) {
-      canvas.drawCircle(d, 5, Paint()..color = color);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_TrendPainter old) =>
-      old.t != t || old.series != series || old.color != color || old.gridColor != gridColor;
-}
-
-/// Portfolio health donut.
+/// Portfolio health donut rendered by fl_chart.
 class PortfolioDonutChart extends StatelessWidget {
   const PortfolioDonutChart({
     super.key,
@@ -103,35 +76,30 @@ class PortfolioDonutChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: percent.clamp(0, 100) / 100),
+    final progress = percent.clamp(0, 100).toDouble();
+    return PieChart(
+      PieChartData(
+        startDegreeOffset: -90,
+        sectionsSpace: 0,
+        centerSpaceRadius: 34,
+        pieTouchData: PieTouchData(enabled: false),
+        sections: [
+          PieChartSectionData(
+            value: progress,
+            color: color,
+            radius: 14,
+            showTitle: false,
+          ),
+          PieChartSectionData(
+            value: 100 - progress,
+            color: track,
+            radius: 14,
+            showTitle: false,
+          ),
+        ],
+      ),
       duration: const Duration(milliseconds: 900),
       curve: Curves.easeOutCubic,
-      builder: (context, v, _) => CustomPaint(painter: _DonutPainter(v, color, track)),
     );
   }
-}
-
-class _DonutPainter extends CustomPainter {
-  _DonutPainter(this.progress, this.color, this.track);
-
-  final double progress;
-  final Color color;
-  final Color track;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 14.0;
-    final d = math.min(size.width, size.height) - stroke;
-    final rect = Rect.fromCenter(center: size.center(Offset.zero), width: d, height: d);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke;
-    canvas
-      ..drawArc(rect, 0, 2 * math.pi, false, paint..color = track)
-      ..drawArc(rect, -math.pi / 2, 2 * math.pi * progress, false, paint..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_DonutPainter old) => old.progress != progress || old.color != color || old.track != track;
 }

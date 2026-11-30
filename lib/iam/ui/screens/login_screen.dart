@@ -63,16 +63,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _biometric() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => const _BiometricPrompt(),
-    );
-    if (confirmed != true || !mounted) {
-      return;
-    }
-    showVxSnack(context, context.tr('iam_biometric_success'));
     await _iam.signInWithBiometrics();
     if (mounted && _iam.isAuthenticated) {
+      showVxSnack(context, context.tr('iam_biometric_success'));
       widget.onLoginSuccess();
     }
   }
@@ -89,12 +82,18 @@ class _LoginScreenState extends State<LoginScreen> {
             final loading = _iam.isLoading;
             return Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 20,
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460),
                   child: Column(
                     children: [
-                      const StaggeredEnter(index: 0, child: VxBrandMark(size: 60)),
+                      const StaggeredEnter(
+                        index: 0,
+                        child: VxBrandMark(size: 60),
+                      ),
                       StaggeredEnter(
                         index: 1,
                         child: Padding(
@@ -152,15 +151,23 @@ class _LoginScreenState extends State<LoginScreen> {
                                   padding: const EdgeInsets.only(top: 4),
                                   child: Text(
                                     context.tr('auth_welcome_desc'),
-                                    style: TextStyle(fontSize: 14, height: 1.43, color: p.muted),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      height: 1.43,
+                                      color: p.muted,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 14),
                                 Semantics(
-                                  label: context.tr('iam_a11y_corporate_email_field'),
+                                  label: context.tr(
+                                    'iam_a11y_corporate_email_field',
+                                  ),
                                   child: VxTextField(
                                     controller: _email,
-                                    label: context.tr('iam_login_corporate_email_label'),
+                                    label: context.tr(
+                                      'iam_login_corporate_email_label',
+                                    ),
                                     hint: 'alex.vance@enterprise.com',
                                     leadingIcon: Icons.email,
                                     keyboardType: TextInputType.emailAddress,
@@ -173,10 +180,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                   label: context.tr('iam_a11y_password_field'),
                                   child: VxTextField(
                                     controller: _password,
-                                    label: context.tr('iam_login_password_label'),
+                                    label: context.tr(
+                                      'iam_login_password_label',
+                                    ),
                                     leadingIcon: Icons.lock,
                                     isPassword: true,
-                                    autofillHints: const [AutofillHints.password],
+                                    autofillHints: const [
+                                      AutofillHints.password,
+                                    ],
                                     enabled: !loading,
                                     textInputAction: TextInputAction.done,
                                     onSubmitted: (_) => _signIn(),
@@ -195,7 +206,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   children: [
                                     Expanded(
                                       child: Semantics(
-                                        label: context.tr('iam_a11y_sign_in_button'),
+                                        label: context.tr(
+                                          'iam_a11y_sign_in_button',
+                                        ),
                                         child: VxButton(
                                           text: context.tr('iam_login_sign_in'),
                                           onPressed: _signIn,
@@ -210,9 +223,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                       padding: EdgeInsets.zero,
                                       color: p.chip,
                                       enabled: !loading,
-                                      semanticLabel: context.tr('iam_a11y_biometric_button'),
+                                      semanticLabel: context.tr(
+                                        'iam_a11y_biometric_button',
+                                      ),
                                       onTap: _biometric,
-                                      child: Icon(Icons.fingerprint, size: 26, color: p.ink),
+                                      child: Icon(
+                                        Icons.fingerprint,
+                                        size: 26,
+                                        color: p.ink,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -221,10 +240,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                   children: [
                                     Expanded(child: Divider(color: p.line)),
                                     Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
                                       child: Text(
                                         context.tr('auth_or_continue'),
-                                        style: TextStyle(fontSize: 11, color: p.muted),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.muted,
+                                        ),
                                       ),
                                     ),
                                     Expanded(child: Divider(color: p.line)),
@@ -234,11 +258,24 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Row(
                                   children: [
                                     for (final (short, a11y, icon) in const [
-                                      ('auth_sso_microsoft_short', 'auth_sso_microsoft', Icons.window_outlined),
-                                      ('auth_sso_google_short', 'auth_sso_google', Icons.cloud_outlined),
-                                      ('auth_sso_apple_short', 'auth_sso_apple', Icons.phone_iphone_outlined),
+                                      (
+                                        'auth_sso_microsoft_short',
+                                        'auth_sso_microsoft',
+                                        Icons.window_outlined,
+                                      ),
+                                      (
+                                        'auth_sso_google_short',
+                                        'auth_sso_google',
+                                        Icons.cloud_outlined,
+                                      ),
+                                      (
+                                        'auth_sso_apple_short',
+                                        'auth_sso_apple',
+                                        Icons.phone_iphone_outlined,
+                                      ),
                                     ]) ...[
-                                      if (short != 'auth_sso_microsoft_short') const SizedBox(width: 8),
+                                      if (short != 'auth_sso_microsoft_short')
+                                        const SizedBox(width: 8),
                                       Expanded(
                                         child: AuthTile(
                                           semanticLabel: context.tr(a11y),
@@ -249,7 +286,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                           ),
                                           child: Column(
                                             children: [
-                                              Icon(icon, size: 20, color: p.ink),
+                                              Icon(
+                                                icon,
+                                                size: 20,
+                                                color: p.ink,
+                                              ),
                                               const SizedBox(height: 4),
                                               Text(
                                                 context.tr(short),
@@ -300,50 +341,6 @@ class _LoginScreenState extends State<LoginScreen> {
           },
         ),
       ),
-    );
-  }
-}
-
-/// Simulated system biometric prompt (the mock IAM has no real sensor).
-class _BiometricPrompt extends StatelessWidget {
-  const _BiometricPrompt();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.vx;
-    return AlertDialog(
-      title: Text(context.tr('iam_biometric_title')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            context.tr('iam_biometric_subtitle'),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: p.muted),
-          ),
-          const SizedBox(height: 20),
-          Semantics(
-            button: true,
-            label: context.tr('iam_biometric_sign_in_action'),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () => Navigator.of(context).pop(true),
-              child: Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(color: p.blueSoft, shape: BoxShape.circle),
-                child: const Icon(Icons.fingerprint, size: 40, color: Vx.blue),
-              ),
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(context.tr('iam_biometric_cancel')),
-        ),
-      ],
     );
   }
 }

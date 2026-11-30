@@ -602,7 +602,7 @@ class _LanguagePreferences extends StatelessWidget {
               ),
             ],
             selected: {settings.locale.languageCode},
-            onSelectionChanged: (s) => settings.setLocale(Locale(s.first)),
+            onSelectionChanged: (s) => AppScope.of(context).profile.setLanguage(s.first),
           ),
         ],
       ),

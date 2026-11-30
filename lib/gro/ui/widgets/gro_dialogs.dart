@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mdeps_flutter/core/l10n/l10n.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
+import 'package:mdeps_flutter/gro/presentation/widgets/public_holiday_indicator.dart';
 
 /// "Register risk" dialog. Pops with (title, description).
 class AddRiskDialog extends StatefulWidget {
@@ -67,9 +69,14 @@ class _AddRiskDialogState extends State<AddRiskDialog> {
   }
 }
 
-/// "Schedule gate" dialog (target date defaults to +7 days). Pops with the title.
+/// "Schedule gate" dialog. Pops with the entered title and validated date.
 class AddMilestoneDialog extends StatefulWidget {
-  const AddMilestoneDialog({super.key});
+  const AddMilestoneDialog({
+    super.key,
+    required this.holidayLookup,
+  });
+
+  final Future<PublicHoliday?> Function(DateTime date) holidayLookup;
 
   @override
   State<AddMilestoneDialog> createState() => _AddMilestoneDialogState();
@@ -77,11 +84,50 @@ class AddMilestoneDialog extends StatefulWidget {
 
 class _AddMilestoneDialogState extends State<AddMilestoneDialog> {
   final _title = TextEditingController();
+  DateTime _date = DateTime.now().add(const Duration(days: 7));
+  PublicHoliday? _holiday;
+  bool _checkingHoliday = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkHoliday(_date);
+  }
 
   @override
   void dispose() {
     _title.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+      confirmText: context.tr('gro_add_confirm'),
+      cancelText: context.tr('gro_add_cancel'),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date = picked);
+    await _checkHoliday(picked);
+  }
+
+  Future<void> _checkHoliday(DateTime date) async {
+    if (mounted) {
+      setState(() {
+      _checkingHoliday = true;
+      _holiday = null;
+      });
+    }
+    final holiday = await widget.holidayLookup(date);
+    if (mounted) {
+      setState(() {
+        _holiday = holiday;
+        _checkingHoliday = false;
+      });
+    }
   }
 
   @override
@@ -104,12 +150,28 @@ class _AddMilestoneDialogState extends State<AddMilestoneDialog> {
               border: const OutlineInputBorder(),
             ),
           ),
+          const SizedBox(height: 10),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.calendar_today),
+            title: Text(MaterialLocalizations.of(context).formatMediumDate(_date)),
+            onTap: _pickDate,
+          ),
+          if (_checkingHoliday) const LinearProgressIndicator(),
+          if (_holiday != null) ...[
+            const SizedBox(height: 6),
+            PublicHolidayIndicator(holiday: _holiday!),
+            const SizedBox(height: 4),
+            Text(context.tr('gro_holiday_choose_another_date')),
+          ],
         ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('gro_add_cancel'))),
         TextButton(
-          onPressed: _title.text.trim().isEmpty ? null : () => Navigator.pop(context, _title.text.trim()),
+          onPressed: _title.text.trim().isEmpty || _checkingHoliday || _holiday != null
+              ? null
+              : () => Navigator.pop(context, (_title.text.trim(), _date)),
           child: Text(context.tr('gro_add_confirm')),
         ),
       ],

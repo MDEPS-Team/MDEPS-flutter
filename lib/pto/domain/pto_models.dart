@@ -106,6 +106,20 @@ class Task {
       description: description ?? this.description,
     );
   }
+
+  Task copyWithProjectId(int value) => Task(
+    id: id,
+    projectId: value,
+    title: title,
+    isCompleted: isCompleted,
+    evidencePhotoPath: evidencePhotoPath,
+    status: status,
+    priority: priority,
+    dueDate: dueDate,
+    assignee: assignee,
+    storyPoints: storyPoints,
+    description: description,
+  );
 }
 
 final _metadataBracketLine = RegExp(r'^\[[^\]]*]\s*$');
@@ -114,7 +128,10 @@ final _domainsRegex = RegExp('domains=([a-z_,]+)', caseSensitive: false);
 /// User-facing brief; removes the `[risk=…;soc2=on]` line added on provisioning.
 String stripInitiativeMetadata(String description) => description
     .split('\n')
-    .where((line) => line.trim().isNotEmpty && !_metadataBracketLine.hasMatch(line.trim()))
+    .where(
+      (line) =>
+          line.trim().isNotEmpty && !_metadataBracketLine.hasMatch(line.trim()),
+    )
     .join('\n')
     .trim();
 
@@ -171,7 +188,10 @@ abstract class ProjectRepository implements Listenable {
   Future<void> deleteTask(int taskId);
 }
 
-List<ProjectWithProgress> mapPortfolio(List<Project> projects, List<Task> tasks) {
+List<ProjectWithProgress> mapPortfolio(
+  List<Project> projects,
+  List<Task> tasks,
+) {
   final byProject = <int, List<Task>>{};
   for (final t in tasks) {
     byProject.putIfAbsent(t.projectId, () => []).add(t);

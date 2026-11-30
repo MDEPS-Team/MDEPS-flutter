@@ -14,14 +14,28 @@ import 'package:mdeps_flutter/iam/ui/screens/splash_screen.dart';
 const appVersion = '1.0.0';
 
 class VantagePmoApp extends StatefulWidget {
-  const VantagePmoApp({super.key});
+  const VantagePmoApp({
+    super.key,
+    this.services,
+    this.autoActivateLocalData = true,
+  });
+
+  /// Optional composition root used by tests and host applications.
+  final AppServices? services;
+  final bool autoActivateLocalData;
 
   @override
   State<VantagePmoApp> createState() => _VantagePmoAppState();
 }
 
 class _VantagePmoAppState extends State<VantagePmoApp> {
-  final _services = AppServices();
+  late final AppServices _services;
+
+  @override
+  void initState() {
+    super.initState();
+    _services = widget.services ?? AppServices();
+  }
 
   @override
   void dispose() {
@@ -40,11 +54,13 @@ class _VantagePmoAppState extends State<VantagePmoApp> {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
-          themeMode: _services.settings.darkStudio ? ThemeMode.dark : ThemeMode.light,
+          themeMode: _services.settings.darkStudio
+              ? ThemeMode.dark
+              : ThemeMode.light,
           locale: _services.settings.locale,
           supportedLocales: AppStrings.supportedLocales,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: const _AuthGate(),
+          home: _AuthGate(autoActivateLocalData: widget.autoActivateLocalData),
         ),
       ),
     );
@@ -54,9 +70,11 @@ class _VantagePmoAppState extends State<VantagePmoApp> {
 enum _AuthRoute { splash, login, register, recovery }
 
 /// Session gate: splash → sign in / register / recover → main shell.
-/// The session is not remembered across cold starts (always asks for access).
+/// A cold start restores the locally persisted session when both tokens exist.
 class _AuthGate extends StatefulWidget {
-  const _AuthGate();
+  const _AuthGate({required this.autoActivateLocalData});
+
+  final bool autoActivateLocalData;
 
   @override
   State<_AuthGate> createState() => _AuthGateState();
@@ -67,6 +85,7 @@ class _AuthGateState extends State<_AuthGate> {
   bool _unlocked = false;
   RegistrationController? _registration;
   PasswordRecoveryController? _recovery;
+  bool _restoringSession = false;
 
   @override
   void dispose() {
@@ -80,14 +99,47 @@ class _AuthGateState extends State<_AuthGate> {
       // Each entry into a flow starts with a fresh controller.
       if (route == _AuthRoute.register) {
         _registration?.dispose();
-        _registration = RegistrationController(AppScope.of(context).authRepository);
+        _registration = RegistrationController(
+          AppScope.of(context).authRepository,
+        );
       }
       if (route == _AuthRoute.recovery) {
         _recovery?.dispose();
-        _recovery = PasswordRecoveryController(AppScope.of(context).authRepository);
+        _recovery = PasswordRecoveryController(
+          AppScope.of(context).authRepository,
+        );
       }
       _route = route;
     });
+  }
+
+  Future<void> _finishSplash() async {
+    if (_restoringSession) return;
+    _restoringSession = true;
+    final restored = await AppScope.of(context).iam.restoreSession();
+    if (!mounted) return;
+    if (restored) {
+      await AppScope.of(context).activateLocalDataForCurrentUser();
+      if (!mounted) return;
+    }
+    setState(() {
+      _unlocked = restored;
+      _route = _AuthRoute.login;
+    });
+  }
+
+  Future<void> _finishRegistration() async {
+    await AppScope.of(context).iam.restoreSession();
+    if (!mounted) return;
+    await _unlockAfterAuthentication();
+  }
+
+  Future<void> _unlockAfterAuthentication() async {
+    if (!mounted) return;
+    setState(() => _unlocked = true);
+    if (widget.autoActivateLocalData) {
+      await AppScope.of(context).activateLocalDataForCurrentUser();
+    }
   }
 
   @override
@@ -109,34 +161,34 @@ class _AuthGateState extends State<_AuthGate> {
 
     final Widget page = switch (_route) {
       _AuthRoute.splash => SplashScreen(
-          versionName: appVersion,
-          onFinished: () => _go(_AuthRoute.login),
-        ),
+        versionName: appVersion,
+        onFinished: _finishSplash,
+      ),
       _AuthRoute.login => LoginScreen(
-          controller: iam,
-          onLoginSuccess: () => setState(() => _unlocked = true),
-          onCreateAccount: () => _go(_AuthRoute.register),
-          onForgotPassword: () => _go(_AuthRoute.recovery),
-        ),
+        controller: iam,
+        onLoginSuccess: _unlockAfterAuthentication,
+        onCreateAccount: () => _go(_AuthRoute.register),
+        onForgotPassword: () => _go(_AuthRoute.recovery),
+      ),
       _AuthRoute.register => RegisterFlowScreen(
-          controller: _registration!,
-          onExit: () => _go(_AuthRoute.login),
-          onFinished: () => setState(() => _unlocked = true),
-        ),
+        controller: _registration!,
+        onExit: () => _go(_AuthRoute.login),
+        onFinished: _finishRegistration,
+      ),
       _AuthRoute.recovery => ListenableBuilder(
-          listenable: iam,
-          builder: (context, _) => PasswordRecoveryScreen(
-            controller: _recovery!,
-            entering: iam.isLoading,
-            onExit: () => _go(_AuthRoute.login),
-            onEnterApp: (email, password) async {
-              await iam.signIn(email, password);
-              if (mounted && iam.isAuthenticated) {
-                setState(() => _unlocked = true);
-              }
-            },
-          ),
+        listenable: iam,
+        builder: (context, _) => PasswordRecoveryScreen(
+          controller: _recovery!,
+          entering: iam.isLoading,
+          onExit: () => _go(_AuthRoute.login),
+          onEnterApp: (email, password) async {
+            await iam.signIn(email, password);
+            if (mounted && iam.isAuthenticated) {
+              await _unlockAfterAuthentication();
+            }
+          },
         ),
+      ),
     };
 
     return AnimatedSwitcher(

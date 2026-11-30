@@ -2,15 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:mdeps_flutter/iam/data/in_memory_auth_repository.dart';
+import 'package:mdeps_flutter/iam/domain/biometric_authenticator.dart';
 import 'package:mdeps_flutter/iam/domain/iam_models.dart';
 
 /// Session state for the sign-in screen and the authenticated shell.
 class IamController extends ChangeNotifier {
-  IamController(this._repository) {
+  IamController(this._repository, [this._biometricAuthenticator]) {
     _repository.addListener(_onRepositoryChanged);
   }
 
-  final InMemoryAuthRepository _repository;
+  final AuthRepository _repository;
+  final BiometricAuthenticator? _biometricAuthenticator;
 
   bool isLoading = false;
   bool isAuthenticated = false;
@@ -20,26 +22,64 @@ class IamController extends ChangeNotifier {
 
   void _onRepositoryChanged() => notifyListeners();
 
+  Future<bool> restoreSession() async {
+    isLoading = true;
+    notifyListeners();
+    try {
+      isAuthenticated = await _repository.restoreSession();
+      return isAuthenticated;
+    } on Object {
+      isAuthenticated = false;
+      return false;
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> signIn(String email, String password) async {
     isLoading = true;
     errorMessage = null;
     notifyListeners();
     try {
-      final user = await _repository.login(
-        Credentials(email: email.trim(), password: password),
+      await _repository.login(
+        Credentials(username: email.trim(), password: password),
       );
-      await _persistSession(user);
+      // The repository atomically persists the resolved user and both tokens.
       isAuthenticated = true;
     } on Object catch (error) {
       isAuthenticated = false;
-      errorMessage = error is ArgumentError ? '${error.message}' : 'Sign in failed.';
+      errorMessage = error is AuthException ? error.message : 'Sign in failed.';
     }
     isLoading = false;
     notifyListeners();
   }
 
   Future<void> signInWithBiometrics() async {
-    await signIn('biometric@vantage.internal', 'biometric-gate');
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await _repository.restoreSession();
+      if (_repository.currentUser == null || _biometricAuthenticator == null) {
+        throw const AuthException(
+          'No saved profile is available for biometric sign in.',
+        );
+      }
+      isAuthenticated = await _biometricAuthenticator.authenticate();
+      if (!isAuthenticated) {
+        throw const AuthException(
+          'Biometric authentication was not completed.',
+        );
+      }
+    } on Object catch (error) {
+      isAuthenticated = false;
+      errorMessage = error is AuthException
+          ? error.message
+          : 'Biometric sign in failed.';
+    }
+    isLoading = false;
+    notifyListeners();
   }
 
   void clearError() {
@@ -56,14 +96,8 @@ class IamController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveProfileAvatar(String path) => _repository.saveProfileAvatar(path);
-
-  Future<void> _persistSession(User user) async {
-    await _repository.saveUserProfile(user);
-    await _repository.saveToken(
-      Token(accessToken: 'mock-access-${user.id}', refreshToken: 'mock-refresh-${user.id}'),
-    );
-  }
+  Future<void> saveProfileAvatar(String path) =>
+      _repository.saveProfileAvatar(path);
 
   @override
   void dispose() {
@@ -102,6 +136,7 @@ class RegistrationController extends ChangeNotifier {
   Map<RegistrationField, String> errors = const {};
   bool isSubmitting = false;
   String? submitErrorKey;
+  String? submitErrorMessage;
   User? registeredUser;
 
   void update(RegistrationDraft Function(RegistrationDraft) transform) {
@@ -154,6 +189,7 @@ class RegistrationController extends ChangeNotifier {
 
   void clearSubmitError() {
     submitErrorKey = null;
+    submitErrorMessage = null;
     notifyListeners();
   }
 
@@ -169,31 +205,55 @@ class RegistrationController extends ChangeNotifier {
     }
     isSubmitting = true;
     submitErrorKey = null;
+    submitErrorMessage = null;
     notifyListeners();
     try {
       final user = await _repository.register(draft);
-      await _repository.saveUserProfile(user);
-      await _repository.saveToken(
-        Token(accessToken: 'mock-access-${user.id}', refreshToken: 'mock-refresh-${user.id}'),
-      );
       registeredUser = user;
       step = RegistrationStep.done;
-    } on Object {
+    } on AuthException catch (error) {
+      final status = error.statusCode;
+      submitErrorKey = status == 400
+          ? 'reg_error_invalid_signup'
+          : status == 409
+          ? 'reg_error_account_exists'
+          : status == null
+          ? 'reg_error_connection'
+          : status >= 500
+          ? 'reg_error_server_unavailable'
+          : 'reg_error_submit';
+      if (status != null && status != 409) {
+        submitErrorMessage = error.message;
+      }
+    } on Object catch (error, stackTrace) {
       submitErrorKey = 'reg_error_submit';
+      submitErrorMessage = 'Registration failed locally (${error.runtimeType}).';
+      debugPrint('Registration failed: $error\n$stackTrace');
     }
     isSubmitting = false;
     notifyListeners();
   }
 
-  Map<RegistrationField, String> _validate(RegistrationStep step, RegistrationDraft d) {
+  Map<RegistrationField, String> _validate(
+    RegistrationStep step,
+    RegistrationDraft d,
+  ) {
     final out = <RegistrationField, String>{};
     switch (step) {
       case RegistrationStep.personal:
-        if (d.firstName.trim().isEmpty) out[RegistrationField.firstName] = 'reg_error_required';
-        if (d.lastName.trim().isEmpty) out[RegistrationField.lastName] = 'reg_error_required';
-        if (!_isValidBirthDate(d)) out[RegistrationField.birthDate] = 'reg_error_birth_date';
+        if (d.firstName.trim().isEmpty) {
+          out[RegistrationField.firstName] = 'reg_error_required';
+        }
+        if (d.lastName.trim().isEmpty) {
+          out[RegistrationField.lastName] = 'reg_error_required';
+        }
+        if (!_isValidBirthDate(d)) {
+          out[RegistrationField.birthDate] = 'reg_error_birth_date';
+        }
       case RegistrationStep.contact:
-        if (!EmailPolicy.isValid(d.email)) out[RegistrationField.email] = 'reg_error_email';
+        if (!EmailPolicy.isValid(d.email)) {
+          out[RegistrationField.email] = 'reg_error_email';
+        }
         if (RegExp(r'\d').allMatches(d.phone).length < 7) {
           out[RegistrationField.phone] = 'reg_error_phone';
         }
@@ -201,13 +261,20 @@ class RegistrationController extends ChangeNotifier {
           out[RegistrationField.password] = 'reg_error_password_weak';
         }
         if (d.confirmPassword != d.password || d.confirmPassword.isEmpty) {
-          out[RegistrationField.confirmPassword] = 'reg_error_password_mismatch';
+          out[RegistrationField.confirmPassword] =
+              'reg_error_password_mismatch';
         }
         if (!d.acceptedTerms) out[RegistrationField.terms] = 'reg_error_terms';
       case RegistrationStep.profession:
-        if (d.position.trim().isEmpty) out[RegistrationField.position] = 'reg_error_required';
-        if (d.specialty.trim().isEmpty) out[RegistrationField.specialty] = 'reg_error_required';
-        if (d.experience == null) out[RegistrationField.experience] = 'reg_error_required';
+        if (d.position.trim().isEmpty) {
+          out[RegistrationField.position] = 'reg_error_required';
+        }
+        if (d.specialty.trim().isEmpty) {
+          out[RegistrationField.specialty] = 'reg_error_required';
+        }
+        if (d.experience == null) {
+          out[RegistrationField.experience] = 'reg_error_required';
+        }
       case RegistrationStep.role:
         if (d.role == null) out[RegistrationField.role] = 'reg_error_role';
       case RegistrationStep.done:
@@ -244,7 +311,7 @@ class PasswordRecoveryController extends ChangeNotifier {
 
   final AuthRepository _repository;
   static const resendSeconds = 30;
-  final int codeLength = InMemoryAuthRepository.resetCodeLength;
+  final int codeLength = 6;
 
   RecoveryStep step = RecoveryStep.email;
   String email = '';
@@ -264,7 +331,9 @@ class PasswordRecoveryController extends ChangeNotifier {
 
   void onCodeChange(String value) {
     final digits = value.replaceAll(RegExp(r'\D'), '');
-    code = digits.length > codeLength ? digits.substring(0, codeLength) : digits;
+    code = digits.length > codeLength
+        ? digits.substring(0, codeLength)
+        : digits;
     errorKey = null;
     notifyListeners();
     if (code.length == codeLength) {
@@ -318,13 +387,10 @@ class PasswordRecoveryController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    await _request(
-      () async {
-        await _repository.verifyResetCode(email.trim(), code);
-        step = RecoveryStep.newPassword;
-      },
-      errorKey: 'rec_error_code',
-    );
+    await _request(() async {
+      await _repository.verifyResetCode(email.trim(), code);
+      step = RecoveryStep.newPassword;
+    }, errorKey: 'rec_error_code');
   }
 
   Future<void> savePassword() async {
@@ -372,7 +438,10 @@ class PasswordRecoveryController extends ChangeNotifier {
     });
   }
 
-  Future<void> _request(Future<void> Function() block, {String errorKey = 'rec_error_generic'}) async {
+  Future<void> _request(
+    Future<void> Function() block, {
+    String errorKey = 'rec_error_generic',
+  }) async {
     isLoading = true;
     this.errorKey = null;
     notifyListeners();
