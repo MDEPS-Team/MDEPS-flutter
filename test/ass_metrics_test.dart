@@ -106,6 +106,46 @@ void main() {
       },
     );
   });
+  group('Empty portfolio metrics', () {
+    test('returns finite zero percentages for progress, delivery, health and capacity', () {
+      final controller = _analytics();
+
+      final summary = controller.state;
+
+      expect(summary.totalProjects, 0);
+      expect(summary.openTasks, 0);
+      expect(summary.completedTasks, 0);
+      expect(summary.globalProgress, 0);
+      expect(summary.operativeEfficiency, 0);
+      expect(summary.efficiencyDeltaPercent, 0);
+      expect(summary.efficiencyTrend, [0, 0, 0, 0, 0]);
+      expect(summary.portfolioHealthPercent, 0);
+      expect(summary.capacityRows, hasLength(4));
+      expect(summary.capacityRows.map((row) => row.loadPercent), [0, 0, 0, 0]);
+      expect(summary.capacityRows.any((row) => row.overload), isFalse);
+      expect(summary.topRiskInsight, isNull);
+    });
+
+    test(
+      'preserves the existing budget floors and finite performance indices',
+      () {
+        final controller = _analytics();
+
+        final summary = controller.state;
+
+        expect(summary.schedulePerformanceIndex, 0.85);
+        expect(summary.costPerformanceIndex, 0.86);
+        expect(summary.budgetTotalUsd, 80000);
+        expect(summary.budgetCommittedPercent, 55);
+        expect(summary.budgetSlices.map((slice) => slice.percent), [
+          0,
+          0,
+          0,
+          100,
+        ]);
+      },
+    );
+  });
 }
 
 AnalyticsController _analytics({
