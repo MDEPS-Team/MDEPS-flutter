@@ -1060,7 +1060,7 @@ const Map<String, String> appStringsEs = {
   'gro_policy_gates_title': 'Revisiones de gate',
   'gro_policy_gates_desc': 'Aprobaciones obligatorias por fase',
   'gro_policy_budget_title': 'Límites de presupuesto',
-  'gro_policy_budget_desc': 'Alerta si hay iniciativas en riesgo — afecta el {0}e cumplimiento',
+  'gro_policy_budget_desc': 'Alerta cuando el gasto supera el 90 % del límite — reduce el cumplimiento cuando existen proyectos en riesgo',
   'gro_governance_opt_title': 'Gobernanza y optimización',
   'gro_governance_active': 'ACTIVO',
   'gro_run_full_audit': 'Auditoría completa',
