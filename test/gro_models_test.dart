@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdeps_flutter/gro/domain/gro_models.dart';
+import 'package:mdeps_flutter/gro/domain/public_holiday.dart';
+import 'package:mdeps_flutter/gro/infrastructure/public_holiday_external_service.dart';
 
 void main() {
   group('Risk severity classification', () {
@@ -101,5 +103,58 @@ void main() {
         expect(isOverdue, overdue);
       });
     }
+  });
+  group('MilestoneHolidayPolicy calendar matching', () {
+    final holidays = PublicHolidayExternalService.parseResponse(
+      '['
+      '{"date":"2026-01-01","localName":"Año Nuevo","name":"New Year"},'
+      '{"date":"2026-07-28","localName":"Fiestas Patrias","name":"Independence Day"}'
+      ']',
+    );
+
+    test(
+      'matches the full calendar date even when time and time basis differ',
+      () {
+        final target = DateTime.utc(2026, 7, 28, 23, 59, 59);
+
+        final holiday = MilestoneHolidayPolicy.holidayOnDate(target, holidays);
+
+        expect(holiday, same(holidays[1]));
+      },
+    );
+
+    for (final (label, date) in [
+      ('the previous calendar day', '2026-07-27'),
+      ('the same day number in another month', '2026-08-28'),
+      ('the same month and day in another year', '2027-07-28'),
+    ]) {
+      test('does not match $label', () {
+        final target = DateTime.parse(date);
+
+        final holiday = MilestoneHolidayPolicy.holidayOnDate(target, holidays);
+
+        expect(holiday, isNull);
+      });
+    }
+
+    test(
+      'does not block an upcoming milestone when the holiday list is empty',
+      () {
+        final milestone = Milestone(
+          id: 1,
+          projectId: 3,
+          title: 'Architecture gate',
+          targetDate: DateTime(2026, 1, 1),
+          isReached: false,
+        );
+
+        final blocked = MilestoneHolidayPolicy.fallsOnPublicHoliday(
+          milestone,
+          const [],
+        );
+
+        expect(blocked, isFalse);
+      },
+    );
   });
 }
