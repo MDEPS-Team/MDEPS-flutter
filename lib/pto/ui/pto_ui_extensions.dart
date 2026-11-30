@@ -46,8 +46,10 @@ extension DateFormatting on BuildContext {
 
   String formatShortDate(DateTime date) => DateFormat.MMMd(languageCode).format(date);
 
-  String formatLongToday() {
-    final text = DateFormat('EEEE, d MMMM yyyy', languageCode).format(DateTime.now());
+  String formatLongToday() => formatLongDate(DateTime.now());
+
+  String formatLongDate(DateTime date) {
+    final text = DateFormat('EEEE, d MMMM yyyy', languageCode).format(date);
     return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
   }
 
