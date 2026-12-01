@@ -36,6 +36,21 @@ class _RegisterFlowScreenState extends State<RegisterFlowScreen> {
   void initState() {
     super.initState();
     _vm.addListener(_onChanged);
+    if (!_vm.draft.acceptedTerms) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _requireTerms());
+    }
+  }
+
+  /// Sign-up starts with the terms modal; rejecting them leaves the flow.
+  Future<void> _requireTerms() async {
+    if (!mounted) return;
+    final accepted = await askTermsAcceptance(context);
+    if (!mounted) return;
+    if (accepted) {
+      _vm.update((it) => it.copyWith(acceptedTerms: true));
+    } else {
+      widget.onExit();
+    }
   }
 
   @override
@@ -418,6 +433,15 @@ class _ContactStep extends StatelessWidget {
 
   final RegistrationController vm;
 
+  /// Checking the box always goes through the modal with the articles.
+  Future<void> _toggleTerms(BuildContext context) async {
+    if (vm.draft.acceptedTerms) {
+      vm.update((it) => it.copyWith(acceptedTerms: false));
+    } else if (await askTermsAcceptance(context)) {
+      vm.update((it) => it.copyWith(acceptedTerms: true));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.vx;
@@ -492,15 +516,14 @@ class _ContactStep extends StatelessWidget {
           children: [
             InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => vm.update((it) => it.copyWith(acceptedTerms: !it.acceptedTerms)),
+              onTap: () => _toggleTerms(context),
               child: Row(
                 children: [
                   Checkbox(
                     value: d.acceptedTerms,
                     activeColor: p.ink,
                     checkColor: p.surface,
-                    onChanged: (_) =>
-                        vm.update((it) => it.copyWith(acceptedTerms: !it.acceptedTerms)),
+                    onChanged: (_) => _toggleTerms(context),
                   ),
                   Expanded(
                     child: Text(

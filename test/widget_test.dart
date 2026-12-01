@@ -127,6 +127,12 @@ void main() {
     await tester.ensureVisible(createAccount);
     await tester.tap(createAccount);
     await tester.pumpAndSettle();
+
+    // Sign-up opens with the terms modal, which must be accepted.
+    expect(find.text('Artículo 1. Objeto'), findsOneWidget);
+    await tester.tap(find.text('Acepto los Términos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Artículo 1. Objeto'), findsNothing);
     expect(find.text(es('reg_personal_heading')), findsWidgets);
 
     final cta = find.text(es('reg_cta_to_contact'));
@@ -136,6 +142,21 @@ void main() {
 
     expect(find.text(es('reg_error_required')), findsNWidgets(2));
     expect(find.text(es('reg_error_birth_date')), findsOneWidget);
+  });
+
+  testWidgets('Sin aceptar los términos no se puede registrar', (tester) async {
+    await _passSplash(tester);
+
+    final createAccount = find.text(es('auth_create_account'));
+    await tester.ensureVisible(createAccount);
+    await tester.tap(createAccount);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('No acepto'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(es('auth_welcome_back')), findsOneWidget);
+    expect(find.text(es('reg_personal_heading')), findsNothing);
   });
 
   testWidgets('Login → onboarding → recorre las 5 pestañas', (tester) async {
